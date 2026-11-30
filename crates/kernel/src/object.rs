@@ -988,6 +988,27 @@ mod tests {
     }
 
     #[test]
+    fn chamfer_makes_a_watertight_bevel_on_a_box_edge() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let before = o.volume();
+        let face = o.chamfer_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert_eq!(o.brep.face_count(), 7);
+        assert!(o.brep.faces().any(|(_, f)| f.id == face));
+        assert!((o.volume() - (before - 0.125)).abs() < 1e-8);
+    }
+
+    #[test]
+    fn chamfer_refuses_an_edge_that_does_not_exist() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        assert_eq!(
+            o.chamfer_edge(DVec3::ZERO, DVec3::new(1.0, 1.0, 4.0), 0.25),
+            Err(FaceEditError::NoSuchEdge)
+        );
+    }
+
+    #[test]
     fn typed_refusals() {
         assert_eq!(
             Object::extrude(&Plane::GROUND, &rect(1.0, 1.0), &[], 1e-7).unwrap_err(),
