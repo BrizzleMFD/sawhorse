@@ -829,6 +829,9 @@ impl Object {
         let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
         let id = p.faces[cap].id.unwrap_or(0);
         self.brep = Brep::build(&p)?;
+        if validate(&self.brep).is_err() {
+            return Err(FaceEditError::TooClose);
+        }
         self.refuse_self_contact("chamfer_edge")?;
         self.settle_paint(&lineage);
         Ok(id)
