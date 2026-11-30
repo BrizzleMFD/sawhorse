@@ -158,6 +158,13 @@ pub enum Op {
         object: u64,
         face: u64,
     },
+    /// Cut one straight edge shared by two planar faces back by `distance` metres.
+    ChamferEdge {
+        object: u64,
+        a: [f64; 3],
+        b: [f64; 3],
+        distance: f64,
+    },
     /// Erase a sketch region: its edges that bound no other region leave the sketch.
     EraseRegion {
         sketch: u64,
@@ -967,6 +974,10 @@ pub enum OpOutcome {
     },
     /// An edge or face was erased; the merged face's persistent id.
     FacesMerged {
+        face: u64,
+    },
+    /// A chamfer was made; the new bevel face's persistent id.
+    EdgeTreated {
         face: u64,
     },
     /// What each op of a batch did, in order.
@@ -2211,6 +2222,20 @@ impl Model {
                 let (o, fi) = self.face_edit_target(*object, *face)?;
                 let face = o.erase_face(fi)?;
                 Ok(OpOutcome::FacesMerged { face })
+            }
+            Op::ChamferEdge { object, a, b, distance } => {
+                let k = from_public::<ObjectId>(*object);
+                if !self.objects.contains_key(k) {
+                    return Err(FaceEditError::NoSuchObject(*object).into());
+                }
+                self.editable_object(k)?;
+                let face = self.objects[k].chamfer_edge(
+                    DVec3::from_array(*a),
+                    DVec3::from_array(*b),
+                    *distance,
+                )?;
+                self.touch(k);
+                Ok(OpOutcome::EdgeTreated { face })
             }
             Op::EraseRegion { sketch, region } => {
                 let sid = self.sketch_edit_key(*sketch)?;
