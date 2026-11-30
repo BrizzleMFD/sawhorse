@@ -820,6 +820,20 @@ impl Object {
         self.finish_face_edit(p, fi, "erase_face")
     }
 
+    /// Chamfer one straight edge shared by two planar faces. The first milestone supports
+    /// convex solids without face holes; the result is rebuilt and topology-checked.
+    pub fn chamfer_edge(&mut self, a: DVec3, b: DVec3, distance: f64) -> Result<u64, FaceEditError> {
+        let mut p = self.brep.to_polys();
+        crate::edge_treat::chamfer(&mut p, a, b, distance)?;
+        let cap = p.faces.len().checked_sub(1).ok_or(FaceEditError::TooClose)?;
+        let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
+        let id = p.faces[cap].id.unwrap_or(0);
+        self.brep = Brep::build(&p)?;
+        self.refuse_self_contact("chamfer_edge")?;
+        self.settle_paint(&lineage);
+        Ok(id)
+    }
+
     fn finish_face_edit(
         &mut self,
         mut p: Polys,
