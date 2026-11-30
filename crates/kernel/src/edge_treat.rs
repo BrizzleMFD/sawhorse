@@ -139,14 +139,14 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
         }
     }
 
+    let sort_centre = cap_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
+        / cap_points.len().max(1) as f64;
+    let u = if outward.x.abs() < 0.8 { outward.cross(DVec3::X).normalize() }
+        else { outward.cross(DVec3::Y).normalize() };
+    let v = outward.cross(u);
     cap_points.sort_by(|x, y| {
-        let centre = cap_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
-            / cap_points.len().max(1) as f64;
-        let u = if outward.x.abs() < 0.8 { outward.cross(DVec3::X).normalize() }
-            else { outward.cross(DVec3::Y).normalize() };
-        let v = outward.cross(u);
-        let ax = (*x - centre).dot(v).atan2((*x - centre).dot(u));
-        let ay = (*y - centre).dot(v).atan2((*y - centre).dot(u));
+        let ax = (*x - sort_centre).dot(v).atan2((*x - sort_centre).dot(u));
+        let ay = (*y - sort_centre).dot(v).atan2((*y - sort_centre).dot(u));
         ax.total_cmp(&ay)
     });
     cap_points.dedup_by(|x, y| x.distance(*y) <= crate::tolerance::POINT_MERGE);
