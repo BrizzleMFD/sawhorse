@@ -829,7 +829,7 @@ impl Object {
         let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
         let id = p.faces[cap].id.unwrap_or(0);
         self.brep = Brep::build(&p)?;
-        if validate(&self.brep).is_err() {
+        if !validate(&self.brep).is_ok_and(|report| report.watertight) {
             return Err(FaceEditError::TooClose);
         }
         self.refuse_self_contact("chamfer_edge")?;
