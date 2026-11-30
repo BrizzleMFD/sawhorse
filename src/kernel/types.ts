@@ -28,6 +28,7 @@ export type KernelOp =
   | { op: "explode_curve"; sketch?: number; object?: number; curve: number }
   | { op: "erase_edge"; object: number; a: [number, number, number]; b: [number, number, number] }
   | { op: "erase_face"; object: number; face: number }
+  | { op: "chamfer_edge"; object: number; a: V3; b: V3; distance: number }
   | { op: "erase_region"; sketch: number; region: number }
   | { op: "batch"; ops: KernelOp[] }
   | { op: "add_guide"; point: [number, number, number]; dir: [number, number, number] | null }
