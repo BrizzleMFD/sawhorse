@@ -25,9 +25,8 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
         return Err(FaceEditError::TooClose);
     }
     let tol = crate::tolerance::PLANARITY;
-    for f in &polys.faces {
-        let plane = polys.plane(polys.faces.iter().position(|x| std::ptr::eq(x, f)).unwrap())
-            .ok_or(FaceEditError::Degenerate)?;
+    for (fi, _) in polys.faces.iter().enumerate() {
+        let plane = polys.plane(fi).ok_or(FaceEditError::Degenerate)?;
         if polys.points.iter().any(|p| plane.signed_distance(*p) > tol) {
             return Err(FaceEditError::TooClose);
         }
