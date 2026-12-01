@@ -183,6 +183,8 @@ export abstract class Tool {
   keepsAlt(): boolean {
     return false;
   }
+  /** A value being edited in the Value Control Box (before Enter commits it). */
+  onValueInput(_text: string): void {}
   /** Enter in the Value Control Box. */
   onValue(_text: string): void {}
   /** Esc. Return true when it cancelled something. */
