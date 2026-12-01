@@ -172,6 +172,12 @@ pub enum Op {
         b: [f64; 3],
         radius: f64,
     },
+    /// Round a set of straight edges together with a shared radius (Sharp intersections).
+    FilletEdges {
+        object: u64,
+        edges: Vec<[[f64; 3]; 2]>,
+        radius: f64,
+    },
     /// Erase a sketch region: its edges that bound no other region leave the sketch.
     EraseRegion {
         sketch: u64,
@@ -2255,6 +2261,19 @@ impl Model {
                     DVec3::from_array(*b),
                     *radius,
                 )?;
+                self.touch(k);
+                Ok(OpOutcome::EdgeTreated { face })
+            },
+            Op::FilletEdges { object, edges, radius } => {
+                let k = from_public::<ObjectId>(*object);
+                if !self.objects.contains_key(k) {
+                    return Err(FaceEditError::NoSuchObject(*object).into());
+                }
+                self.editable_object(k)?;
+                let world_edges: Vec<(DVec3, DVec3)> = edges.iter()
+                    .map(|edge| (DVec3::from_array(edge[0]), DVec3::from_array(edge[1])))
+                    .collect();
+                let face = self.objects[k].fillet_edges(&world_edges, *radius)?;
                 self.touch(k);
                 Ok(OpOutcome::EdgeTreated { face })
             }
