@@ -143,6 +143,16 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
         }
         if ring_out.len() > 1 && ring_out.first() == ring_out.last() { ring_out.pop(); }
         ring_out.dedup();
+        // A clipping plane that passes within POINT_MERGE of two corners can collapse
+        // the short boundary between them. The intersection registry then correctly
+        // maps both occurrences to one vertex, but that would pinch this face loop.
+        // Refuse it as a geometric clearance issue before Brep::build reports a
+        // repeated-vertex topology error.
+        if ring_out.iter().copied().collect::<std::collections::BTreeSet<_>>().len()
+            != ring_out.len()
+        {
+            return Err(FaceEditError::TooClose);
+        }
         if ring_out.len() >= 3 {
             let mut f = face.clone();
             f.outer = ring_out;
@@ -168,6 +178,11 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
     let cap_centre = cap_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
         / cap_points.len() as f64;
     let mut cap_ring: Vec<usize> = cap_points.iter().map(|p| add_intersection(*p, &mut result)).collect();
+    if cap_ring.iter().copied().collect::<std::collections::BTreeSet<_>>().len()
+        != cap_ring.len()
+    {
+        return Err(FaceEditError::TooClose);
+    }
     let area_normal = (0..cap_ring.len()).fold(DVec3::ZERO, |s, k| {
         let p = result.points[cap_ring[k]] - cap_centre;
         let q = result.points[cap_ring[(k + 1) % cap_ring.len()]] - cap_centre;
