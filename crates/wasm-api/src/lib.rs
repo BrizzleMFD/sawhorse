@@ -1087,6 +1087,13 @@ impl Doc {
         preview.scene_mesh().map(|inner| Mesh { inner }).map_err(js)
     }
 
+    /// A non-destructive fillet preview: apply the operation to a cloned document and return its scene mesh.
+    pub fn fillet_preview(&self, op_json: &str) -> Result<Mesh, JsError> {
+        let mut preview = self.core.clone();
+        preview.apply_json(op_json).map_err(js)?;
+        preview.scene_mesh().map(|inner| Mesh { inner }).map_err(js)
+    }
+
     /// View mesh of one object.
     pub fn get_view_mesh(&self, object_id: f64) -> Result<Mesh, JsError> {
         self.core
