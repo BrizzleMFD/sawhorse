@@ -210,3 +210,226 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
     *polys = result;
     Ok(())
 }
+
+
+/// Replace a convex straight edge with a faceted, constant-radius fillet.
+///
+/// The circular cross-section is approximated by tangent planes. Each plane clips
+/// the corner side of the solid, leaving one planar strip of the fillet. The first
+/// milestone is deliberately limited to convex planar solids without face holes.
+pub fn fillet(
+    polys: &mut Polys,
+    a: DVec3,
+    b: DVec3,
+    radius: f64,
+) -> Result<(), FaceEditError> {
+    const SEGMENTS: usize = 8;
+    if !radius.is_finite()
+        || radius <= crate::tolerance::POINT_MERGE
+        || radius > 10_000.0
+        || !a.is_finite()
+        || !b.is_finite()
+        || a.length() > 10_000.0
+        || b.length() > 10_000.0
+    {
+        return Err(FaceEditError::Degenerate);
+    }
+    let edge = b - a;
+    if edge.length() <= crate::tolerance::POINT_MERGE {
+        return Err(FaceEditError::Degenerate);
+    }
+    let axis = edge.normalize();
+    if polys.faces.is_empty() || polys.faces.iter().any(|f| !f.holes.is_empty()) {
+        return Err(FaceEditError::TooClose);
+    }
+    for fi in 0..polys.faces.len() {
+        let plane = polys.plane(fi).ok_or(FaceEditError::Degenerate)?;
+        if polys.points.iter().any(|p| plane.signed_distance(*p) > crate::tolerance::PLANARITY) {
+            return Err(FaceEditError::TooClose);
+        }
+    }
+
+    let tol = crate::tolerance::PLANARITY;
+    let mut adjacent = Vec::new();
+    for (fi, face) in polys.faces.iter().enumerate() {
+        for k in 0..face.outer.len() {
+            let p = polys.points[face.outer[k]];
+            let q = polys.points[face.outer[(k + 1) % face.outer.len()]];
+            if (p.distance(a) <= tol && q.distance(b) <= tol)
+                || (p.distance(b) <= tol && q.distance(a) <= tol)
+            {
+                let plane = polys.plane(fi).ok_or(FaceEditError::Degenerate)?;
+                let dir = if p.distance(a) <= tol { axis } else { -axis };
+                let inward = plane.normal.cross(dir).normalize_or_zero();
+                if inward.length_squared() < 0.99 {
+                    return Err(FaceEditError::Degenerate);
+                }
+                adjacent.push((fi, inward));
+            }
+        }
+    }
+    if adjacent.len() != 2 || adjacent[0].0 == adjacent[1].0 {
+        return Err(FaceEditError::NoSuchEdge);
+    }
+
+    // The centre of the cross-sectional circle is radius away from both face
+    // planes. The two endpoint tangent planes coincide with the original faces.
+    let n1 = adjacent[0].1;
+    let n2 = adjacent[1].1;
+    let dot = n1.dot(n2).clamp(-1.0, 1.0);
+    if dot <= -0.999_999 {
+        return Err(FaceEditError::Degenerate);
+    }
+    let centre_offset = (n1 + n2) * (radius / (1.0 + dot));
+    let old_points = polys.points.clone();
+    let centroid = old_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
+        / old_points.len() as f64;
+
+    // Spherical interpolation between the outward radial directions at the
+    // two tangent points. Every intermediate tangent plane removes the corner.
+    let u0 = -n1;
+    let u1 = -n2;
+    let angle = u0.dot(u1).clamp(-1.0, 1.0).acos();
+    if !angle.is_finite() || angle < 1e-6 || angle > std::f64::consts::PI - 1e-6 {
+        return Err(FaceEditError::Degenerate);
+    }
+    for step in 1..SEGMENTS {
+        let t = step as f64 / SEGMENTS as f64;
+        let u = if angle.sin().abs() > 1e-8 {
+            (u0 * (((1.0 - t) * angle).sin()) + u1 * ((t * angle).sin())) / angle.sin()
+        } else {
+            (u0 * (1.0 - t) + u1 * t).normalize()
+        }.normalize_or_zero();
+        if u.length_squared() < 0.99 {
+            return Err(FaceEditError::Degenerate);
+        }
+        let point = a + centre_offset + u * radius;
+        clip_to_plane(polys, point, u, centroid)?;
+    }
+    Ok(())
+}
+
+/// Clip a convex polygon solid to the side of a plane containing its old centroid.
+/// The new cap is one planar facet. Reuses source vertices within POINT_MERGE so
+/// sequential clips cannot introduce duplicate geometric vertices in a face loop.
+fn clip_to_plane(
+    polys: &mut Polys,
+    point: DVec3,
+    normal: DVec3,
+    keep_point: DVec3,
+) -> Result<(), FaceEditError> {
+    let old_points = polys.points.clone();
+    let old_faces = polys.faces.clone();
+    let old_user_edges = polys.user_edges.clone();
+    let keep_sign = if normal.dot(keep_point - point) >= 0.0 { 1.0 } else { -1.0 };
+    let mut result = Polys::default();
+    let mut old_to_new = vec![None; old_points.len()];
+    let mut cap_points = Vec::new();
+
+    let add_old = |idx: usize, result: &mut Polys, map: &mut Vec<Option<usize>>| -> usize {
+        if let Some(n) = map[idx] { return n; }
+        let n = result.points.len();
+        result.points.push(old_points[idx]);
+        map[idx] = Some(n);
+        n
+    };
+    let add_point = |p: DVec3, result: &mut Polys, map: &mut Vec<Option<usize>>| -> usize {
+        if let Some(old) = old_points.iter().position(|q| q.distance(p) <= crate::tolerance::POINT_MERGE) {
+            return add_old(old, result, map);
+        }
+        if let Some(i) = result.points.iter().position(|q| q.distance(p) <= crate::tolerance::POINT_MERGE) {
+            return i;
+        }
+        let i = result.points.len();
+        result.points.push(p);
+        i
+    };
+
+    for face in &old_faces {
+        let mut clipped: Vec<(usize, Option<DVec3>)> = Vec::new();
+        for k in 0..face.outer.len() {
+            let ia = face.outer[k];
+            let ib = face.outer[(k + 1) % face.outer.len()];
+            let pa = old_points[ia];
+            let pb = old_points[ib];
+            let da = keep_sign * normal.dot(pa - point);
+            let db = keep_sign * normal.dot(pb - point);
+            let ina = da >= -crate::tolerance::PLANARITY;
+            let inb = db >= -crate::tolerance::PLANARITY;
+            if ina && inb {
+                clipped.push((ib, None));
+            } else if ina && !inb {
+                let x = pa.lerp(pb, (da / (da - db)).clamp(0.0, 1.0));
+                if x.distance(pa) <= crate::tolerance::POINT_MERGE {
+                    cap_points.push(pa);
+                    clipped.push((ia, None));
+                } else {
+                    clipped.push((usize::MAX, Some(x)));
+                }
+            } else if !ina && inb {
+                let x = pa.lerp(pb, (da / (da - db)).clamp(0.0, 1.0));
+                if x.distance(pb) <= crate::tolerance::POINT_MERGE {
+                    cap_points.push(pb);
+                    clipped.push((ib, None));
+                } else {
+                    clipped.push((usize::MAX, Some(x)));
+                }
+                clipped.push((ib, None));
+            }
+        }
+        let mut ring = Vec::new();
+        for (idx, p) in clipped {
+            let n = if let Some(p) = p {
+                cap_points.push(p);
+                add_point(p, &mut result, &mut old_to_new)
+            } else {
+                add_old(idx, &mut result, &mut old_to_new)
+            };
+            if ring.last() != Some(&n) { ring.push(n); }
+        }
+        if ring.len() > 1 && ring.first() == ring.last() { ring.pop(); }
+        ring.dedup();
+        if ring.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != ring.len() {
+            return Err(FaceEditError::TooClose);
+        }
+        if ring.len() >= 3 {
+            let mut kept = face.clone();
+            kept.outer = ring;
+            result.faces.push(kept);
+        }
+    }
+
+    cap_points.dedup_by(|p, q| p.distance(*q) <= crate::tolerance::POINT_MERGE);
+    if cap_points.len() < 3 { return Err(FaceEditError::TooClose); }
+    let centre = cap_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
+        / cap_points.len() as f64;
+    let outward = -normal * keep_sign;
+    let u = if outward.x.abs() < 0.8 { outward.cross(DVec3::X).normalize() }
+        else { outward.cross(DVec3::Y).normalize() };
+    let v = outward.cross(u);
+    cap_points.sort_by(|x, y| {
+        let ax = (*x - centre).dot(v).atan2((*x - centre).dot(u));
+        let ay = (*y - centre).dot(v).atan2((*y - centre).dot(u));
+        ax.total_cmp(&ay)
+    });
+    let mut ring: Vec<usize> = cap_points.iter().map(|p| add_point(*p, &mut result, &mut old_to_new)).collect();
+    if ring.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != ring.len() {
+        return Err(FaceEditError::TooClose);
+    }
+    let area = (0..ring.len()).fold(DVec3::ZERO, |s, k| {
+        s + (result.points[ring[k]] - centre).cross(result.points[ring[(k + 1) % ring.len()]] - centre)
+    });
+    if area.dot(outward) < 0.0 { ring.reverse(); }
+    result.faces.push(PolyFace::new(ring, Vec::new()));
+
+    for (x, y) in old_user_edges {
+        if let (Some(i), Some(j)) = (old_to_new[x], old_to_new[y]) {
+            if result.faces.iter().any(|f| f.outer.windows(2).any(|w| w == [i, j] || w == [j, i])) {
+                result.user_edges.insert(Polys::key(i, j));
+            }
+        }
+    }
+    result.compact();
+    *polys = result;
+    Ok(())
+}
