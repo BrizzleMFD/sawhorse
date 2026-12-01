@@ -217,12 +217,15 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
 /// The circular cross-section is approximated by tangent planes. Each plane clips
 /// the corner side of the solid, leaving one planar strip of the fillet. The first
 /// milestone is deliberately limited to convex planar solids without face holes.
-pub fn fillet(
-    polys: &mut Polys,
+/// Compute the tangent clipping planes for one edge without changing the source solid.
+fn fillet_planes(
+    polys: &Polys,
     a: DVec3,
     b: DVec3,
     radius: f64,
-) -> Result<(), FaceEditError> {
+) -> Result<Vec<(DVec3, DVec3)>, FaceEditError> {
+    const SEGMENTS: usize = 8;
+
     const SEGMENTS: usize = 8;
     if !radius.is_finite()
         || radius <= crate::tolerance::POINT_MERGE
@@ -293,6 +296,7 @@ pub fn fillet(
     if !angle.is_finite() || angle < 1e-6 || angle > std::f64::consts::PI - 1e-6 {
         return Err(FaceEditError::Degenerate);
     }
+    let mut planes = Vec::with_capacity(SEGMENTS - 1);
     for step in 1..SEGMENTS {
         let t = step as f64 / SEGMENTS as f64;
         let u = if angle.sin().abs() > 1e-8 {
@@ -304,8 +308,54 @@ pub fn fillet(
             return Err(FaceEditError::Degenerate);
         }
         let point = a + centre_offset + u * radius;
-        clip_to_plane(polys, point, u, centroid)?;
+        planes.push((point, u));
     }
+    Ok(planes)
+}
+
+/// Replace one straight edge with a faceted constant-radius fillet.
+pub fn fillet(
+    polys: &mut Polys,
+    a: DVec3,
+    b: DVec3,
+    radius: f64,
+) -> Result<(), FaceEditError> {
+    let planes = fillet_planes(polys, a, b, radius)?;
+    let centroid = polys.points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
+        / polys.points.len() as f64;
+    for (point, normal) in planes {
+        clip_to_plane(polys, point, normal, centroid)?;
+    }
+    Ok(())
+}
+
+/// Apply all selected edge fillets as one intersection of tangent half-spaces.
+/// Every edge's planes are derived from the untouched source solid, so the result does not
+/// depend on the order in which edges were selected or processed. The clipping operation
+/// then intersects those half-spaces against one working solid, producing crisp (Sharp)
+/// intersections between adjacent fillet strips.
+pub fn fillet_edges(
+    polys: &mut Polys,
+    edges: &[(DVec3, DVec3)],
+    radius: f64,
+) -> Result<(), FaceEditError> {
+    if edges.is_empty() { return Err(FaceEditError::NoSuchEdge); }
+    let source = polys.clone();
+    let centroid = source.points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
+        / source.points.len() as f64;
+    let mut all_planes = Vec::new();
+    let mut keys = std::collections::BTreeSet::new();
+    for &(a, b) in edges {
+        let mut key = [a.to_array(), b.to_array()];
+        if key[1] < key[0] { key.swap(0, 1); }
+        if !keys.insert(key) { return Err(FaceEditError::NoSuchEdge); }
+        all_planes.extend(fillet_planes(&source, a, b, radius)?);
+    }
+    let mut result = source;
+    for (point, normal) in all_planes {
+        clip_to_plane(&mut result, point, normal, centroid)?;
+    }
+    *polys = result;
     Ok(())
 }
 
