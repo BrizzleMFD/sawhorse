@@ -45,6 +45,7 @@ import { SelectTool } from "./tools/select";
 import { EraseTool } from "./tools/erase";
 import { RectTool } from "./tools/rect";
 import { PushTool } from "./tools/push";
+import { ChamferTool } from "./tools/chamfer";
 import { MoveTool } from "./tools/move";
 import { RotateTool } from "./tools/rotate";
 import { ScaleTool } from "./tools/scale";
@@ -1570,6 +1571,7 @@ export function App() {
       ["tape", new TapeTool(host)],
       ["dim", new DimensionTool(host)],
       ["pushpull", new PushTool(host)],
+      ["chamfer", new ChamferTool(host)],
       ["move", new MoveTool(host)],
       ["rotate", new RotateTool(host)],
       ["scale", new ScaleTool(host)],
@@ -1748,6 +1750,8 @@ export function App() {
       switch (id) {
         case "pushpull":
           return formatLength(DEFAULT_DISTANCE, uu);
+        case "chamfer":
+          return formatLength(0.00635, uu);
         case "rect":
           return `${formatLength(DEFAULT_RECT[0], uu)}, ${formatLength(DEFAULT_RECT[1], uu)}`;
         default:
