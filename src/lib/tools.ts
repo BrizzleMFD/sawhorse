@@ -4,7 +4,7 @@
 export type BuiltinToolId =
   | "select" | "erase"
   | "line" | "rect" | "circle" | "arc"
-  | "pushpull" | "move" | "rotate" | "scale" | "offset" | "follow"
+  | "pushpull" | "chamfer" | "move" | "rotate" | "scale" | "offset" | "follow"
   | "tape" | "dim" | "paint"
   | "section"
   | "orbit" | "pan";
@@ -47,6 +47,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
     { id: "move", label: "Move", key: "m", keyCap: "M", hint: "Click, move, click. Ctrl copies. Type 36 then x3 for an array.", vcb: "Distance" },
     { id: "rotate", label: "Rotate", key: "q", keyCap: "Q", hint: "Set the protractor on a face, click the start angle, then the end. Type 90.", vcb: "Angle" },
     { id: "scale", label: "Scale", key: "s", keyCap: "S", hint: "Drag a grip. Type 2 for 2x, or 48in for an absolute size.", vcb: "Scale" },
+    { id: "chamfer", label: "Chamfer", key: "", keyCap: "", hint: "Select one solid edge, type a distance, and press Enter to bevel it.", vcb: "Distance" },
     { id: "offset", label: "Offset", key: "f", keyCap: "F", hint: "Click a face, move inward or outward. Type 3/4.", vcb: "Distance" },
     { id: "follow", label: "Follow", key: "w", keyCap: "W", hint: "Select a path, then click a profile face to extrude it along the path.", vcb: null },
   ],
