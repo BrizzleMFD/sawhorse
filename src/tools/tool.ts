@@ -135,6 +135,8 @@ export interface ToolHost {
    * it is gone). */
   outline(t: OutlineTarget): Promise<V3[][]>;
   /** What an offset would draw, or the kernel's reason it would be refused. */
+  chamferPreview(op: Extract<KernelOp, { op: "chamfer_edge" }>): Promise<MeshData | string>;
+  setPreviewMesh(mesh: MeshData | null): void;
   offsetPreview(source: OffsetSource, distance: number): Promise<OffsetPreview | string>;
   /** The drawn section plane under canvas pixel (x, y), lane 12: its id, the ray parameter
    * and whether the hit is its reverse control (the arrow at its centre). */
