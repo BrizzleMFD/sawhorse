@@ -345,6 +345,7 @@ export function App() {
   const tool = toolById(toolId);
   const [units, setUnits] = useState<UnitSystem>(loadUnits);
   const [scene, setScene] = useState<SceneData | null>(null);
+  const [previewMesh, setPreviewMesh] = useState<MeshData | null>(null);
   const [kernelState, setKernelState] = useState<KernelState>("loading");
   // #144: when the request the kernel is working on was sent, and the seconds to show for it.
   const [busySince, setBusySince] = useState<number | null>(null);
@@ -1504,6 +1505,13 @@ export function App() {
           return friendlyError(err instanceof Error ? err.message : String(err));
         }
       },
+      chamferPreview: async (op) => {
+        const k = kernelRef.current;
+        if (!k) return "The kernel is not ready.";
+        try { return await k.chamferPreview(op); }
+        catch (err) { return friendlyError(err instanceof Error ? err.message : String(err)); }
+      },
+      setPreviewMesh: (mesh) => setPreviewMesh(mesh),
       pickSection: (x, y) => engineRef.current?.pickSection(x, y) ?? null,
     }),
     [apply],
@@ -3407,7 +3415,7 @@ export function App() {
         />
       ) : null}
       <Viewport
-        mesh={scene?.mesh ?? null}
+        mesh={previewMesh ?? scene?.mesh ?? null}
         units={units}
         view={view}
         viewSeq={viewSeq}
@@ -3582,6 +3590,7 @@ export function App() {
         onChange={(v) => {
           live.current.vcbEditing = true;
           setVcb(v);
+          activeRef.current?.onValueInput(v);
         }}
         onCommit={commit}
         onCancel={() => {
@@ -3589,6 +3598,7 @@ export function App() {
           setVcb(defaultValue(toolId, units));
           setMessage(null);
           activeRef.current?.cancel();
+          setPreviewMesh(null);
           vcbRef.current?.blur();
         }}
         units={units}
