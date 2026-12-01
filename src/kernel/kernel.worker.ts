@@ -163,8 +163,8 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       case "offsetPreview":
         res = { id: req.id, ok: true, preview: JSON.parse(document(mod).offset_preview(JSON.stringify({ source: req.source, distance: req.distance }))) };
         break;
-      case "chamferPreview": {
-        const m = document(mod).chamfer_preview(JSON.stringify(req.op));
+      case "filletPreview": {
+        const m = document(mod).fillet_preview(JSON.stringify(req.op));
         try {
           const previewMesh: MeshData = {
             positions: m.positions(), indices: m.indices(), faceIds: m.face_ids(), edges: m.edges(),
