@@ -842,6 +842,7 @@ export interface WasmDoc {
   faces_json(object: number): string;
   outline(kind: string, owner: number, index: number): string;
   offset_preview(query: string): string;
+  chamfer_preview(op_json: string): WasmMesh;
   export_stl(object: number): Uint8Array;
   export_obj(object: number): string;
   export_file(format: string, options: string): Uint8Array;
@@ -918,6 +919,7 @@ export type RequestBody =
   | { kind: "infer"; query: InferQuery }
   | { kind: "outline"; part: "face" | "region" | "curve" | "rim"; owner: number; index: number }
   | { kind: "offsetPreview"; source: OffsetSource; distance: number }
+  | { kind: "chamferPreview"; op: Extract<KernelOp, { op: "chamfer_edge" }> }
   | { kind: "export"; format: "stl" | "obj"; object: number }
   | { kind: "exportFile"; format: ExportFormat; options: ExportOptions }
   | { kind: "importFile"; name: string; bytes: Uint8Array; options: ImportOptions; failForTest?: string }
@@ -991,6 +993,7 @@ export type WorkerResponse =
       inference?: Inference | null;
       rings?: V3[][];
       preview?: OffsetPreview;
+      previewMesh?: MeshData;
       file?: Uint8Array | string;
       /** Reader notes from an import (units assumed, entities skipped). */
       notes?: string[];
