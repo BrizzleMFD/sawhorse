@@ -108,11 +108,26 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
                 clipped.push((ib, None));
             } else if ina && !inb {
                 let t = (da / (da - db)).clamp(0.0, 1.0);
-                clipped.push((usize::MAX, Some(pa.lerp(pb, t))));
+                let x = pa.lerp(pb, t);
+                // A cut that passes within the kernel's merge distance of an existing
+                // corner must use that corner, not create a second vertex beside it.
+                // Otherwise the rebuilt B-rep contains a sub-merge edge at the meeting
+                // of two sequential chamfers and correctly refuses the solid.
+                if x.distance(pa) <= crate::tolerance::POINT_MERGE {
+                    cap_points.push(pa);
+                    clipped.push((ia, None));
+                } else {
+                    clipped.push((usize::MAX, Some(x)));
+                }
             } else if !ina && inb {
                 let t = (da / (da - db)).clamp(0.0, 1.0);
                 let x = pa.lerp(pb, t);
-                clipped.push((usize::MAX, Some(x)));
+                if x.distance(pb) <= crate::tolerance::POINT_MERGE {
+                    cap_points.push(pb);
+                    clipped.push((ib, None));
+                } else {
+                    clipped.push((usize::MAX, Some(x)));
+                }
                 clipped.push((ib, None));
             }
         }
