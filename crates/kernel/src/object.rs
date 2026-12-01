@@ -837,6 +837,23 @@ impl Object {
         Ok(id)
     }
 
+    /// Fillet one straight edge shared by two planar faces with a faceted constant-radius
+    /// approximation. The result is rebuilt and topology-checked.
+    pub fn fillet_edge(&mut self, a: DVec3, b: DVec3, radius: f64) -> Result<u64, FaceEditError> {
+        let mut p = self.brep.to_polys();
+        crate::edge_treat::fillet(&mut p, a, b, radius)?;
+        let cap = p.faces.len().checked_sub(1).ok_or(FaceEditError::TooClose)?;
+        let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
+        let id = p.faces[cap].id.unwrap_or(0);
+        self.brep = Brep::build(&p)?;
+        if !validate(&self.brep).is_ok_and(|report| report.watertight) {
+            return Err(FaceEditError::TooClose);
+        }
+        self.refuse_self_contact("fillet_edge")?;
+        self.settle_paint(&lineage);
+        Ok(id)
+    }
+
     fn finish_face_edit(
         &mut self,
         mut p: Polys,
@@ -1027,6 +1044,28 @@ mod tests {
         let report = o.validate().unwrap();
         assert!(report.watertight);
         assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn fillet_makes_a_watertight_faceted_round_on_a_box_edge() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let before = o.volume();
+        let face = o.fillet_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert!(o.brep.face_count() > 6);
+        assert!(o.brep.faces().any(|(_, f)| f.id == face));
+        assert!(o.volume() < before);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn fillet_refuses_an_edge_that_does_not_exist() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        assert_eq!(
+            o.fillet_edge(DVec3::ZERO, DVec3::new(1.0, 1.0, 4.0), 0.25),
+            Err(FaceEditError::NoSuchEdge)
+        );
     }
 
     #[test]
