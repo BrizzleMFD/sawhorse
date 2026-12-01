@@ -399,7 +399,6 @@ fn clip_to_plane(
         }
     }
 
-    cap_points.dedup_by(|p, q| p.distance(*q) <= crate::tolerance::POINT_MERGE);
     if cap_points.len() < 3 { return Err(FaceEditError::TooClose); }
     let centre = cap_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
         / cap_points.len() as f64;
@@ -412,6 +411,7 @@ fn clip_to_plane(
         let ay = (*y - centre).dot(v).atan2((*y - centre).dot(u));
         ax.total_cmp(&ay)
     });
+    cap_points.dedup_by(|p, q| p.distance(*q) <= crate::tolerance::POINT_MERGE);
     let mut ring: Vec<usize> = cap_points.iter().map(|p| add_point(*p, &mut result, &mut old_to_new)).collect();
     if ring.iter().copied().collect::<std::collections::BTreeSet<_>>().len() != ring.len() {
         return Err(FaceEditError::TooClose);
