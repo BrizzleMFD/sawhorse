@@ -1000,6 +1000,21 @@ mod tests {
     }
 
     #[test]
+    fn sequential_chamfers_meet_at_a_shared_corner() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        // First bevel the vertical corner, then bevel the adjoining top edge.
+        o.chamfer_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        o.chamfer_edge(
+            DVec3::new(0.25, 0.0, 4.0),
+            DVec3::new(2.0, 0.0, 4.0),
+            0.25,
+        ).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
     fn chamfer_refuses_an_edge_that_does_not_exist() {
         let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
         assert_eq!(
