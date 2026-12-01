@@ -377,6 +377,13 @@ export class KernelClient {
     return r.preview ?? { loops: [], closed: true };
   }
 
+  /** Full-scene mesh after a chamfer, computed on a cloned document without changing undo history. */
+  async chamferPreview(op: Extract<KernelOp, { op: "chamfer_edge" }>): Promise<MeshData> {
+    const r = await this.call({ kind: "chamferPreview", op });
+    if (!r.previewMesh) throw new Error("kernel returned no chamfer preview");
+    return r.previewMesh;
+  }
+
   /** Where the cursor snaps for a drawing tool (read-only). */
   async infer(query: InferQuery): Promise<Inference | null> {
     return (await this.call({ kind: "infer", query })).inference ?? null;
