@@ -36,6 +36,7 @@ export const TOOL_GLYPHS: Record<BuiltinToolId, ReactElement> = {
     </>
   ),
   chamfer: <path d="M4 4h16v16H4z M4 4l6 6h10 M10 10v10" />,
+  fillet: <path d="M4 4h7a9 9 0 0 1 9 9v7 M4 4v16h16" />,
   offset: (
     <>
       <rect x="3" y="3" width="18" height="18" />
