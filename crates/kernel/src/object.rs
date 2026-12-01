@@ -854,6 +854,28 @@ impl Object {
         Ok(id)
     }
 
+    /// Fillet several straight edges together from the same source solid.
+    /// All tangent planes are derived before clipping, so shared corners are treated as
+    /// one Sharp intersection and the operation is committed as one object edit.
+    pub fn fillet_edges(
+        &mut self,
+        edges: &[(DVec3, DVec3)],
+        radius: f64,
+    ) -> Result<u64, FaceEditError> {
+        let mut p = self.brep.to_polys();
+        crate::edge_treat::fillet_edges(&mut p, edges, radius)?;
+        let cap = p.faces.len().checked_sub(1).ok_or(FaceEditError::TooClose)?;
+        let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
+        let id = p.faces[cap].id.unwrap_or(0);
+        self.brep = Brep::build(&p)?;
+        if !validate(&self.brep).is_ok_and(|report| report.watertight) {
+            return Err(FaceEditError::TooClose);
+        }
+        self.refuse_self_contact("fillet_edges")?;
+        self.settle_paint(&lineage);
+        Ok(id)
+    }
+
     fn finish_face_edit(
         &mut self,
         mut p: Polys,
