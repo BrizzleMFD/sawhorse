@@ -163,6 +163,20 @@ ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       case "offsetPreview":
         res = { id: req.id, ok: true, preview: JSON.parse(document(mod).offset_preview(JSON.stringify({ source: req.source, distance: req.distance }))) };
         break;
+      case "chamferPreview": {
+        const m = document(mod).chamfer_preview(JSON.stringify(req.op));
+        try {
+          const previewMesh: MeshData = {
+            positions: m.positions(), indices: m.indices(), faceIds: m.face_ids(), edges: m.edges(),
+            edgeOwner: m.edge_owner(), edgeOwners: JSON.parse(m.edge_owners_json()),
+            parts: JSON.parse(m.parts_json()), uvs: m.uvs(), edgeNormals: m.edge_normals(),
+            edgeFlags: m.edge_flags(), normals: m.normals(), edgeCurve: m.edge_curves(),
+            curves: JSON.parse(m.curves_json()),
+          };
+          res = { id: req.id, ok: true, previewMesh };
+        } finally { m.free(); }
+        break;
+      }
       case "infer":
         res = { id: req.id, ok: true, inference: JSON.parse(document(mod).infer(JSON.stringify(req.query))) as Inference | null };
         break;
