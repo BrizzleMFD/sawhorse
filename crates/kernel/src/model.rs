@@ -165,6 +165,13 @@ pub enum Op {
         b: [f64; 3],
         distance: f64,
     },
+    /// Round one straight edge shared by two planar faces with a faceted radius.
+    FilletEdge {
+        object: u64,
+        a: [f64; 3],
+        b: [f64; 3],
+        radius: f64,
+    },
     /// Erase a sketch region: its edges that bound no other region leave the sketch.
     EraseRegion {
         sketch: u64,
@@ -2233,6 +2240,20 @@ impl Model {
                     DVec3::from_array(*a),
                     DVec3::from_array(*b),
                     *distance,
+                )?;
+                self.touch(k);
+                Ok(OpOutcome::EdgeTreated { face })
+            }
+            Op::FilletEdge { object, a, b, radius } => {
+                let k = from_public::<ObjectId>(*object);
+                if !self.objects.contains_key(k) {
+                    return Err(FaceEditError::NoSuchObject(*object).into());
+                }
+                self.editable_object(k)?;
+                let face = self.objects[k].fillet_edge(
+                    DVec3::from_array(*a),
+                    DVec3::from_array(*b),
+                    *radius,
                 )?;
                 self.touch(k);
                 Ok(OpOutcome::EdgeTreated { face })
