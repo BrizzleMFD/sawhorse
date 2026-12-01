@@ -82,7 +82,15 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
         map[idx] = Some(n);
         n
     };
-    let add_intersection = |p: DVec3, result: &mut Polys| -> usize {
+    let add_intersection = |p: DVec3, result: &mut Polys, map: &mut Vec<Option<usize>>| -> usize {
+        // Intersections are encountered while faces are traversed, so the matching
+        // original corner may not have been copied into result.points yet. Resolve
+        // against the complete source vertex set first; otherwise a later add_old()
+        // can insert the same geometric vertex under a second index and make a face
+        // loop repeat a vertex when the B-rep is rebuilt.
+        if let Some(old) = old_points.iter().position(|q| q.distance(p) <= crate::tolerance::POINT_MERGE) {
+            return add_old(old, result, map);
+        }
         if let Some(i) = result.points.iter().position(|q| q.distance(p) <= crate::tolerance::POINT_MERGE) {
             i
         } else {
@@ -135,7 +143,7 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
         for (idx, point) in clipped {
             let n = if let Some(p) = point {
                 cap_points.push(p);
-                add_intersection(p, &mut result)
+                add_intersection(p, &mut result, &mut old_to_new)
             } else {
                 add_old(idx, &mut result, &mut old_to_new)
             };
@@ -177,7 +185,7 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
     if cap_points.len() < 3 { return Err(FaceEditError::TooClose); }
     let cap_centre = cap_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
         / cap_points.len() as f64;
-    let mut cap_ring: Vec<usize> = cap_points.iter().map(|p| add_intersection(*p, &mut result)).collect();
+    let mut cap_ring: Vec<usize> = cap_points.iter().map(|p| add_intersection(*p, &mut result, &mut old_to_new)).collect();
     if cap_ring.iter().copied().collect::<std::collections::BTreeSet<_>>().len()
         != cap_ring.len()
     {
