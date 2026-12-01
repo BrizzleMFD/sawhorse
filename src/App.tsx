@@ -46,6 +46,7 @@ import { EraseTool } from "./tools/erase";
 import { RectTool } from "./tools/rect";
 import { PushTool } from "./tools/push";
 import { ChamferTool } from "./tools/chamfer";
+import { FilletTool } from "./tools/fillet";
 import { MoveTool } from "./tools/move";
 import { RotateTool } from "./tools/rotate";
 import { ScaleTool } from "./tools/scale";
@@ -1511,6 +1512,12 @@ export function App() {
         try { return await k.chamferPreview(op); }
         catch (err) { return friendlyError(err instanceof Error ? err.message : String(err)); }
       },
+      filletPreview: async (op) => {
+        const k = kernelRef.current;
+        if (!k) return "The kernel is not ready.";
+        try { return await k.filletPreview(op); }
+        catch (err) { return friendlyError(err instanceof Error ? err.message : String(err)); }
+      },
       setPreviewMesh: (mesh) => setPreviewMesh(mesh),
       pickSection: (x, y) => engineRef.current?.pickSection(x, y) ?? null,
     }),
@@ -1580,6 +1587,7 @@ export function App() {
       ["dim", new DimensionTool(host)],
       ["pushpull", new PushTool(host)],
       ["chamfer", new ChamferTool(host)],
+      ["fillet", new FilletTool(host)],
       ["move", new MoveTool(host)],
       ["rotate", new RotateTool(host)],
       ["scale", new ScaleTool(host)],
@@ -1759,6 +1767,7 @@ export function App() {
         case "pushpull":
           return formatLength(DEFAULT_DISTANCE, uu);
         case "chamfer":
+        case "fillet":
           return formatLength(0.00635, uu);
         case "rect":
           return `${formatLength(DEFAULT_RECT[0], uu)}, ${formatLength(DEFAULT_RECT[1], uu)}`;
