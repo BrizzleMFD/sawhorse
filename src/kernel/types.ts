@@ -921,6 +921,7 @@ export type RequestBody =
   | { kind: "outline"; part: "face" | "region" | "curve" | "rim"; owner: number; index: number }
   | { kind: "offsetPreview"; source: OffsetSource; distance: number }
   | { kind: "chamferPreview"; op: Extract<KernelOp, { op: "chamfer_edge" }> }
+  | { kind: "filletPreview"; op: Extract<KernelOp, { op: "fillet_edge" }> }
   | { kind: "export"; format: "stl" | "obj"; object: number }
   | { kind: "exportFile"; format: ExportFormat; options: ExportOptions }
   | { kind: "importFile"; name: string; bytes: Uint8Array; options: ImportOptions; failForTest?: string }
