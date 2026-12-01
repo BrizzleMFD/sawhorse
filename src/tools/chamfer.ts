@@ -37,6 +37,11 @@ export class ChamferTool extends Tool {
     this.clearPreview();
   }
 
+  modelChanged(): void {
+    this.edge = this.selectedEdge();
+    this.clearPreview();
+  }
+
   busy(): boolean {
     return this.previewDistance !== null;
   }
@@ -51,7 +56,7 @@ export class ChamferTool extends Tool {
   private clearPreview(): void {
     this.previewToken++;
     this.previewDistance = null;
-    this.host.setPreviewMesh(null);
+    this.host.setPreviewMesh?.(null);
   }
 
   private selectedEdge(): EdgeEntity | null {
@@ -84,16 +89,17 @@ export class ChamferTool extends Tool {
       return;
     }
     const distance = parsed.value.m;
+    if (!h.chamferPreview || !h.setPreviewMesh) return;
     const token = ++this.previewToken;
     this.previewDistance = distance;
     void h.chamferPreview({ op: "chamfer_edge", object: edge.owner.id, a: edge.a as V3, b: edge.b as V3, distance }).then((result) => {
       if (token !== this.previewToken) return;
       if (typeof result === "string") {
         this.previewDistance = null;
-        h.setPreviewMesh(null);
+        h.setPreviewMesh?.(null);
         h.status(result, true);
       } else {
-        h.setPreviewMesh(result);
+        h.setPreviewMesh?.(result);
         h.status("Chamfer preview — press Enter to apply or Esc to cancel.");
       }
       h.changed();
