@@ -1015,6 +1015,21 @@ mod tests {
     }
 
     #[test]
+    fn adjoining_chamfers_with_different_distances_rebuild_cleanly() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        // Bevel the vertical corner, then the top edge beside it with a larger offset.
+        o.chamfer_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        o.chamfer_edge(
+            DVec3::new(0.25, 0.0, 4.0),
+            DVec3::new(2.0, 0.0, 4.0),
+            0.5,
+        ).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
     fn chamfer_refuses_an_edge_that_does_not_exist() {
         let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
         assert_eq!(
