@@ -385,7 +385,7 @@ export class KernelClient {
   }
 
   /** Full-scene mesh after a fillet, computed on a cloned document without changing undo history. */
-  async filletPreview(op: Extract<KernelOp, { op: "fillet_edge" }>): Promise<MeshData> {
+  async filletPreview(op: Extract<KernelOp, { op: "fillet_edge" | "fillet_edges" }>): Promise<MeshData> {
     const r = await this.call({ kind: "filletPreview", op });
     if (!r.previewMesh) throw new Error("kernel returned no fillet preview");
     return r.previewMesh;
