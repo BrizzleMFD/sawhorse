@@ -1,50 +1,32 @@
 import type { EditResult } from "../kernel/client";
-import type { Entity, V3 } from "../kernel/types";
+import type { Entity, KernelOp, V3 } from "../kernel/types";
 import { parseVcb, notHere } from "../lib/vcb";
 import { EMPTY_VIEW, Tool, markerOf, type ToolEvent, type ToolView } from "./tool";
 
 const MIN_FILLET = 1e-5;
-
 type EdgeEntity = Extract<Entity, { kind: "edge" }>;
 
-/** A first UI path for the straight-edge fillet kernel operation. */
+/** Multi-edge fillet: Shift-click adds/removes edges; all selected edges share one radius. */
 export class FilletTool extends Tool {
   readonly id = "fillet" as const;
-  private edge: EdgeEntity | null = null;
+  private edges: EdgeEntity[] = [];
   private previewToken = 0;
   private previewRadius: number | null = null;
 
-  valueLabel(): string {
-    return "Radius";
-  }
+  valueLabel(): string { return "Radius"; }
 
   activate(): void {
-    this.edge = this.selectedEdge();
-    this.host.showValue(this.host.fmt(0.00635)); // 1/4 inch
-    this.host.status(this.edge
-      ? "Fillet: type a radius and press Enter, or click another solid edge."
-      : "Fillet: select one straight edge of a solid, then type a radius and press Enter.");
+    this.edges = this.selectedEdges();
+    this.host.showValue(this.host.fmt(0.00635));
+    this.host.status(this.edges.length
+      ? `Fillet: ${this.edges.length} edge(s) selected. Shift-click to add/remove; type a radius and press Enter.`
+      : "Fillet: select a solid edge. Shift-click additional edges, then type a radius and press Enter.");
   }
 
-  deactivate(): void {
-    this.edge = null;
-    this.clearPreview();
-    super.deactivate();
-  }
-
-  reset(): void {
-    this.edge = null;
-    this.clearPreview();
-  }
-
-  modelChanged(): void {
-    this.edge = this.selectedEdge();
-    this.clearPreview();
-  }
-
-  busy(): boolean {
-    return this.previewRadius !== null;
-  }
+  deactivate(): void { this.edges = []; this.clearPreview(); super.deactivate(); }
+  reset(): void { this.edges = []; this.clearPreview(); }
+  modelChanged(): void { this.edges = this.selectedEdges(); this.clearPreview(); }
+  busy(): boolean { return this.previewRadius !== null; }
 
   cancel(): boolean {
     if (!this.busy()) return false;
@@ -59,40 +41,73 @@ export class FilletTool extends Tool {
     this.host.setPreviewMesh?.(null);
   }
 
-  private selectedEdge(): EdgeEntity | null {
-    const selected = this.host.selection();
-    if (selected.length !== 1) return null;
-    const e = selected[0];
-    return e.kind === "edge" && e.owner.kind === "object" ? e : null;
+  private selectedEdges(): EdgeEntity[] {
+    const selected = this.host.selection().filter((e): e is EdgeEntity =>
+      e.kind === "edge" && e.owner.kind === "object");
+    if (!selected.length) return [];
+    const owner = selected[0].owner.id;
+    return selected.filter(e => e.owner.id === owner);
+  }
+
+  private operation(radius: number): KernelOp | null {
+    if (!this.edges.length) return null;
+    const object = this.edges[0].owner.id;
+    if (this.edges.some(e => e.owner.kind !== "object" || e.owner.id !== object)) return null;
+    if (this.edges.length === 1) {
+      const e = this.edges[0];
+      return { op: "fillet_edge", object, a: e.a as V3, b: e.b as V3, radius };
+    }
+    return {
+      op: "fillet_edges",
+      object,
+      edges: this.edges.map(e => [e.a as V3, e.b as V3]),
+      radius,
+    };
   }
 
   onEvent(e: ToolEvent): void {
     if (e.type !== "click") return;
     const picked = e.picked?.entity;
     if (picked?.kind === "edge" && picked.owner.kind === "object") {
-      this.edge = picked;
+      const existing = this.edges.some(edge => edge.owner.id === picked.owner.id &&
+        ((edge.a as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8) &&
+         (edge.b as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8) ||
+         (edge.a as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8) &&
+         (edge.b as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8)));
+      if (!e.shift) {
+        this.edges = [picked];
+      } else if (this.edges.length && this.edges[0].owner.id !== picked.owner.id) {
+        this.host.status("A fillet selection can only contain edges from one solid.", true);
+        return;
+      } else if (existing) {
+        this.edges = this.edges.filter(edge => edge !== this.edges.find(candidate => candidate === edge &&
+          candidate.owner.id === picked.owner.id &&
+          (((candidate.a as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8) &&
+            (candidate.b as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8)) ||
+           ((candidate.a as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8) &&
+            (candidate.b as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8)))));
+      } else {
+        this.edges = [...this.edges, picked];
+      }
       this.clearPreview();
-      this.host.setSelection([picked]);
-      this.host.status("Fillet edge selected. Type a radius and press Enter.");
+      this.host.setSelection(this.edges);
+      this.host.status(`Fillet: ${this.edges.length} edge(s) selected. Type a shared radius and press Enter.`);
       this.host.changed();
     } else if (picked) {
-      this.host.status("Fillet needs one straight edge belonging to a solid.", true);
+      this.host.status("Fillet needs straight edges belonging to the same solid.", true);
     }
   }
 
   onValueInput(text: string): void {
     const h = this.host;
     const parsed = parseVcb(text, h.units());
-    const edge = this.edge ?? this.selectedEdge();
-    if (!parsed.ok || parsed.value.kind !== "length" || parsed.value.m < MIN_FILLET || !edge || edge.owner.kind !== "object") {
-      this.clearPreview();
-      return;
-    }
-    const radius = parsed.value.m;
+    const op = parsed.ok && parsed.value.kind === "length" && parsed.value.m >= MIN_FILLET
+      ? this.operation(parsed.value.m) : null;
+    if (!op) { this.clearPreview(); return; }
     if (!h.filletPreview || !h.setPreviewMesh) return;
     const token = ++this.previewToken;
-    this.previewRadius = radius;
-    void h.filletPreview({ op: "fillet_edge", object: edge.owner.id, a: edge.a as V3, b: edge.b as V3, radius }).then((result) => {
+    this.previewRadius = parsed.value.m;
+    void h.filletPreview(op).then(result => {
       if (token !== this.previewToken) return;
       if (typeof result === "string") {
         this.previewRadius = null;
@@ -100,7 +115,7 @@ export class FilletTool extends Tool {
         h.status(result, true);
       } else {
         h.setPreviewMesh?.(result);
-        h.status("Fillet preview — press Enter to apply or Esc to cancel.");
+        h.status(`Fillet preview — ${this.edges.length} edge(s), Sharp corners. Press Enter to apply or Esc to cancel.`);
       }
       h.changed();
     });
@@ -113,31 +128,26 @@ export class FilletTool extends Tool {
     if (parsed.value.kind !== "length") return void h.status(notHere(parsed.value, "Fillet", "a radius"), true);
     const radius = parsed.value.m;
     if (!(radius >= MIN_FILLET)) return void h.status("Fillet radius must be greater than zero.", true);
+    const op = this.operation(radius);
+    if (!op) return void h.status("Select one or more edges belonging to the same solid.", true);
 
-    const edge = this.edge ?? this.selectedEdge();
-    if (!edge || edge.owner.kind !== "object") {
-      return void h.status("Select one edge of a solid before entering a fillet radius.", true);
-    }
     const before = h.selection();
+    const count = this.edges.length;
     this.clearPreview();
-    void h.apply(
-      { op: "fillet_edge", object: edge.owner.id, a: edge.a as V3, b: edge.b as V3, radius },
-      (result: EditResult) => {
-        const stats = result.scene.state.stats;
-        return `Filleted edge by ${h.fmt(radius)} ${h.unitLabel()}. ${stats.objects} solid(s): ${stats.faces} faces, ${stats.edges} edges, ${stats.vertices} vertices, ${stats.watertight ? "watertight" : "OPEN"}.`;
-      },
-    ).then((result) => {
+    void h.apply(op, (result: EditResult) => {
+      const stats = result.scene.state.stats;
+      return `Filleted ${count} edge(s) by ${h.fmt(radius)} ${h.unitLabel()} (Sharp corners). ${stats.objects} solid(s): ${stats.faces} faces, ${stats.edges} edges, ${stats.vertices} vertices, ${stats.watertight ? "watertight" : "OPEN"}.`;
+    }).then(result => {
       if (!result) return;
       h.setSelection([]);
       h.rememberSelection?.(before);
-      this.edge = null;
+      this.edges = [];
       h.showValue(h.fmt(radius));
       h.changed();
     });
   }
 
   view(): ToolView {
-    const marker = markerOf(null);
-    return { ...EMPTY_VIEW, marker };
+    return { ...EMPTY_VIEW, marker: markerOf(null) };
   }
 }
