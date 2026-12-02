@@ -107,7 +107,9 @@ function fatal(err: unknown): boolean {
 
 ctx.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
-  let res: WorkerResponse;
+  // Initialize a typed failure response so every switch path (including a future
+  // request kind) has a value, and TypeScript can safely narrow successful responses.
+  let res: WorkerResponse = { id: req.id, ok: false, error: "Unhandled worker request." };
   // The document was replaced (init, replay, open): the app's copy of the log starts over.
   let replaced = false;
   try {
