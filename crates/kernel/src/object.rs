@@ -820,6 +820,62 @@ impl Object {
         self.finish_face_edit(p, fi, "erase_face")
     }
 
+    /// Chamfer one straight edge shared by two planar faces. The first milestone supports
+    /// convex solids without face holes; the result is rebuilt and topology-checked.
+    pub fn chamfer_edge(&mut self, a: DVec3, b: DVec3, distance: f64) -> Result<u64, FaceEditError> {
+        let mut p = self.brep.to_polys();
+        crate::edge_treat::chamfer(&mut p, a, b, distance)?;
+        let cap = p.faces.len().checked_sub(1).ok_or(FaceEditError::TooClose)?;
+        let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
+        let id = p.faces[cap].id.unwrap_or(0);
+        self.brep = Brep::build(&p)?;
+        if !validate(&self.brep).is_ok_and(|report| report.watertight) {
+            return Err(FaceEditError::TooClose);
+        }
+        self.refuse_self_contact("chamfer_edge")?;
+        self.settle_paint(&lineage);
+        Ok(id)
+    }
+
+    /// Fillet one straight edge shared by two planar faces with a faceted constant-radius
+    /// approximation. The result is rebuilt and topology-checked.
+    pub fn fillet_edge(&mut self, a: DVec3, b: DVec3, radius: f64) -> Result<u64, FaceEditError> {
+        let mut p = self.brep.to_polys();
+        crate::edge_treat::fillet(&mut p, a, b, radius)?;
+        let cap = p.faces.len().checked_sub(1).ok_or(FaceEditError::TooClose)?;
+        let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
+        let id = p.faces[cap].id.unwrap_or(0);
+        self.brep = Brep::build(&p)?;
+        if !validate(&self.brep).is_ok_and(|report| report.watertight) {
+            return Err(FaceEditError::TooClose);
+        }
+        self.refuse_self_contact("fillet_edge")?;
+        self.settle_paint(&lineage);
+        Ok(id)
+    }
+
+    /// Fillet several straight edges together from the same source solid.
+    /// All tangent planes are derived before clipping, so shared corners are treated as
+    /// one Sharp intersection and the operation is committed as one object edit.
+    pub fn fillet_edges(
+        &mut self,
+        edges: &[(DVec3, DVec3)],
+        radius: f64,
+    ) -> Result<u64, FaceEditError> {
+        let mut p = self.brep.to_polys();
+        crate::edge_treat::fillet_edges(&mut p, edges, radius)?;
+        let cap = p.faces.len().checked_sub(1).ok_or(FaceEditError::TooClose)?;
+        let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
+        let id = p.faces[cap].id.unwrap_or(0);
+        self.brep = Brep::build(&p)?;
+        if !validate(&self.brep).is_ok_and(|report| report.watertight) {
+            return Err(FaceEditError::TooClose);
+        }
+        self.refuse_self_contact("fillet_edges")?;
+        self.settle_paint(&lineage);
+        Ok(id)
+    }
+
     fn finish_face_edit(
         &mut self,
         mut p: Polys,
@@ -968,6 +1024,114 @@ mod tests {
         assert_eq!(r.shells[0].euler, 0);
         assert_eq!(r.shells[0].genus, Some(1));
         assert!((o.volume() - 12.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn chamfer_makes_a_watertight_bevel_on_a_box_edge() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let before = o.volume();
+        let face = o.chamfer_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert_eq!(o.brep.face_count(), 7);
+        assert!(o.brep.faces().any(|(_, f)| f.id == face));
+        assert!((o.volume() - (before - 0.125)).abs() < 1e-8);
+    }
+
+    #[test]
+    fn sequential_chamfers_meet_at_a_shared_corner() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        // First bevel the vertical corner, then bevel the adjoining top edge.
+        o.chamfer_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        o.chamfer_edge(
+            DVec3::new(0.25, 0.0, 4.0),
+            DVec3::new(2.0, 0.0, 4.0),
+            0.25,
+        ).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn adjoining_chamfers_with_different_distances_rebuild_cleanly() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        // Bevel the vertical corner, then the top edge beside it with a larger offset.
+        o.chamfer_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        o.chamfer_edge(
+            DVec3::new(0.25, 0.0, 4.0),
+            DVec3::new(2.0, 0.0, 4.0),
+            0.5,
+        ).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn fillet_makes_a_watertight_faceted_round_on_a_box_edge() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let before = o.volume();
+        let face = o.fillet_edge(DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0), 0.25).unwrap();
+        let report = o.validate().unwrap();
+        assert!(report.watertight);
+        assert!(o.brep.face_count() > 6);
+        assert!(o.brep.faces().any(|(_, f)| f.id == face));
+        assert!(o.volume() < before);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn simultaneous_fillets_meet_at_a_shared_corner_and_stay_watertight() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let edges = [
+            (DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0)),
+            (DVec3::new(0.0, 0.0, 4.0), DVec3::new(2.0, 0.0, 4.0)),
+        ];
+        o.fillet_edges(&edges, 0.25).unwrap();
+        assert!(o.validate().unwrap().watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn simultaneous_three_edge_fillets_meet_at_a_corner() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let edges = [
+            (DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0)),
+            (DVec3::new(0.0, 0.0, 4.0), DVec3::new(2.0, 0.0, 4.0)),
+            (DVec3::new(0.0, 0.0, 4.0), DVec3::new(0.0, 3.0, 4.0)),
+        ];
+        o.fillet_edges(&edges, 0.25).unwrap();
+        assert!(o.validate().unwrap().watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn simultaneous_fillets_refuse_duplicate_edges() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let edge = (DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0));
+        assert_eq!(
+            o.fillet_edges(&[edge, (edge.1, edge.0)], 0.25),
+            Err(FaceEditError::NoSuchEdge)
+        );
+    }
+
+    #[test]
+    fn fillet_refuses_an_edge_that_does_not_exist() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        assert_eq!(
+            o.fillet_edge(DVec3::ZERO, DVec3::new(1.0, 1.0, 4.0), 0.25),
+            Err(FaceEditError::NoSuchEdge)
+        );
+    }
+
+    #[test]
+    fn chamfer_refuses_an_edge_that_does_not_exist() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        assert_eq!(
+            o.chamfer_edge(DVec3::ZERO, DVec3::new(1.0, 1.0, 4.0), 0.25),
+            Err(FaceEditError::NoSuchEdge)
+        );
     }
 
     #[test]

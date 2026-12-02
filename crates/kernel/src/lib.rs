@@ -22,6 +22,7 @@ pub mod cutlist;
 pub mod document;
 pub mod draw;
 pub mod edges;
+pub mod edge_treat;
 pub mod error;
 pub mod faceops;
 pub mod hash;

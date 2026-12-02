@@ -10,7 +10,7 @@
 // and `onRestart` tells the app (which says so). A kernel that keeps failing is given up on:
 // the request that met that (#155) and every later one are refused with KernelUnavailableError,
 // whose words say to reload the page.
-import type { FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RequestBody, SceneData, SceneGraph, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
+import type { MeshData, FaceInfo, CutList, CutOptions, Nesting, NestOptions, ExportFormat, ExportOptions, ImportOptions, Inference, InferQuery, KernelOp, LibraryEntry, OffsetPreview, OffsetSource, OpOutcome, Picked, PickQuery, RequestBody, SceneData, SceneGraph, UvXform, V3, WorkerRequest, WorkerResponse } from "./types";
 
 export class KernelUnavailableError extends Error {
   constructor(message: string) {
@@ -375,6 +375,20 @@ export class KernelClient {
   async offsetPreview(source: OffsetSource, distance: number): Promise<OffsetPreview> {
     const r = await this.call({ kind: "offsetPreview", source, distance });
     return r.preview ?? { loops: [], closed: true };
+  }
+
+  /** Full-scene mesh after a chamfer, computed on a cloned document without changing undo history. */
+  async chamferPreview(op: Extract<KernelOp, { op: "chamfer_edge" }>): Promise<MeshData> {
+    const r = await this.call({ kind: "chamferPreview", op });
+    if (!r.previewMesh) throw new Error("kernel returned no chamfer preview");
+    return r.previewMesh;
+  }
+
+  /** Full-scene mesh after a fillet, computed on a cloned document without changing undo history. */
+  async filletPreview(op: Extract<KernelOp, { op: "fillet_edge" | "fillet_edges" }>): Promise<MeshData> {
+    const r = await this.call({ kind: "filletPreview", op });
+    if (!r.previewMesh) throw new Error("kernel returned no fillet preview");
+    return r.previewMesh;
   }
 
   /** Where the cursor snaps for a drawing tool (read-only). */
