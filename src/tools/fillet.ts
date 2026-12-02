@@ -68,7 +68,7 @@ export class FilletTool extends Tool {
     return {
       op: "fillet_edges",
       object,
-      edges: this.edges.map(e => [e.a as V3, e.b as V3]),
+      edges: this.edges.map(e => [e.a as V3, e.b as V3] as [V3, V3]),
       radius,
     };
   }
