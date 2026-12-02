@@ -6,6 +6,13 @@ import { EMPTY_VIEW, Tool, markerOf, type ToolEvent, type ToolView } from "./too
 const MIN_FILLET = 1e-5;
 type EdgeEntity = Extract<Entity, { kind: "edge" }>;
 
+function sameEdge(a: EdgeEntity, b: EdgeEntity): boolean {
+  if (a.owner.kind !== "object" || b.owner.kind !== "object" || a.owner.id !== b.owner.id) return false;
+  const close = (p: V3, q: V3) => p.every((v, i) => Math.abs(v - q[i]) < 1e-8);
+  return (close(a.a as V3, b.a as V3) && close(a.b as V3, b.b as V3)) ||
+    (close(a.a as V3, b.b as V3) && close(a.b as V3, b.a as V3));
+}
+
 /** Multi-edge fillet: Shift-click adds/removes edges; all selected edges share one radius. */
 export class FilletTool extends Tool {
   readonly id = "fillet" as const;
@@ -69,23 +76,14 @@ export class FilletTool extends Tool {
     if (e.type !== "click") return;
     const picked = e.picked?.entity;
     if (picked?.kind === "edge" && picked.owner.kind === "object") {
-      const existing = this.edges.some(edge => edge.owner.id === picked.owner.id &&
-        ((edge.a as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8) &&
-         (edge.b as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8) ||
-         (edge.a as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8) &&
-         (edge.b as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8)));
+      const existing = this.edges.find(edge => sameEdge(edge, picked));
       if (!e.shift) {
         this.edges = [picked];
       } else if (this.edges.length && this.edges[0].owner.id !== picked.owner.id) {
         this.host.status("A fillet selection can only contain edges from one solid.", true);
         return;
       } else if (existing) {
-        this.edges = this.edges.filter(edge => edge !== this.edges.find(candidate => candidate === edge &&
-          candidate.owner.id === picked.owner.id &&
-          (((candidate.a as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8) &&
-            (candidate.b as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8)) ||
-           ((candidate.a as V3).every((v, i) => Math.abs(v - (picked.b as V3)[i]) < 1e-8) &&
-            (candidate.b as V3).every((v, i) => Math.abs(v - (picked.a as V3)[i]) < 1e-8)))));
+        this.edges = this.edges.filter(edge => !sameEdge(edge, picked));
       } else {
         this.edges = [...this.edges, picked];
       }
