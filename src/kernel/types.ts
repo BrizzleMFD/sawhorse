@@ -30,6 +30,7 @@ export type KernelOp =
   | { op: "erase_face"; object: number; face: number }
   | { op: "chamfer_edge"; object: number; a: V3; b: V3; distance: number }
   | { op: "fillet_edge"; object: number; a: V3; b: V3; radius: number }
+  | { op: "fillet_edges"; object: number; edges: [V3, V3][]; radius: number }
   | { op: "erase_region"; sketch: number; region: number }
   | { op: "batch"; ops: KernelOp[] }
   | { op: "add_guide"; point: [number, number, number]; dir: [number, number, number] | null }
@@ -921,7 +922,7 @@ export type RequestBody =
   | { kind: "outline"; part: "face" | "region" | "curve" | "rim"; owner: number; index: number }
   | { kind: "offsetPreview"; source: OffsetSource; distance: number }
   | { kind: "chamferPreview"; op: Extract<KernelOp, { op: "chamfer_edge" }> }
-  | { kind: "filletPreview"; op: Extract<KernelOp, { op: "fillet_edge" }> }
+  | { kind: "filletPreview"; op: Extract<KernelOp, { op: "fillet_edge" | "fillet_edges" }> }
   | { kind: "export"; format: "stl" | "obj"; object: number }
   | { kind: "exportFile"; format: ExportFormat; options: ExportOptions }
   | { kind: "importFile"; name: string; bytes: Uint8Array; options: ImportOptions; failForTest?: string }
