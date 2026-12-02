@@ -225,8 +225,6 @@ fn fillet_planes(
     radius: f64,
 ) -> Result<Vec<(DVec3, DVec3)>, FaceEditError> {
     const SEGMENTS: usize = 8;
-
-    const SEGMENTS: usize = 8;
     if !radius.is_finite()
         || radius <= crate::tolerance::POINT_MERGE
         || radius > 10_000.0
