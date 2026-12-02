@@ -24,6 +24,7 @@ export class FilletTool extends Tool {
 
   activate(): void {
     this.edges = this.selectedEdges();
+    this.host.setSelection(this.edges);
     this.host.showValue(this.host.fmt(0.00635));
     this.host.status(this.edges.length
       ? `Fillet: ${this.edges.length} edge(s) selected. Shift-click to add/remove; type a radius and press Enter.`
@@ -99,12 +100,16 @@ export class FilletTool extends Tool {
   onValueInput(text: string): void {
     const h = this.host;
     const parsed = parseVcb(text, h.units());
-    const op = parsed.ok && parsed.value.kind === "length" && parsed.value.m >= MIN_FILLET
-      ? this.operation(parsed.value.m) : null;
+    if (!parsed.ok || parsed.value.kind !== "length" || parsed.value.m < MIN_FILLET) {
+      this.clearPreview();
+      return;
+    }
+    const radius = parsed.value.m;
+    const op = this.operation(radius);
     if (!op) { this.clearPreview(); return; }
     if (!h.filletPreview || !h.setPreviewMesh) return;
     const token = ++this.previewToken;
-    this.previewRadius = parsed.value.m;
+    this.previewRadius = radius;
     void h.filletPreview(op).then(result => {
       if (token !== this.previewToken) return;
       if (typeof result === "string") {
