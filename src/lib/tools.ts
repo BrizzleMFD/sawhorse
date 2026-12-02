@@ -48,7 +48,7 @@ export const TOOL_GROUPS: ToolDef[][] = [
     { id: "rotate", label: "Rotate", key: "q", keyCap: "Q", hint: "Set the protractor on a face, click the start angle, then the end. Type 90.", vcb: "Angle" },
     { id: "scale", label: "Scale", key: "s", keyCap: "S", hint: "Drag a grip. Type 2 for 2x, or 48in for an absolute size.", vcb: "Scale" },
     { id: "chamfer", label: "Chamfer", key: "", keyCap: "", hint: "Select one solid edge, type a distance, and press Enter to bevel it.", vcb: "Distance" },
-    { id: "fillet", label: "Fillet", key: "", keyCap: "", hint: "Select one solid edge, type a radius, and press Enter to round it.", vcb: "Radius" },
+    { id: "fillet", label: "Fillet", key: "", keyCap: "", hint: "Select a solid edge; Shift-click to add/remove edges. Type a shared radius and press Enter. Sharp corners.", vcb: "Radius" },
     { id: "offset", label: "Offset", key: "f", keyCap: "F", hint: "Click a face, move inward or outward. Type 3/4.", vcb: "Distance" },
     { id: "follow", label: "Follow", key: "w", keyCap: "W", hint: "Select a path, then click a profile face to extrude it along the path.", vcb: null },
   ],
