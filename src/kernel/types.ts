@@ -845,6 +845,7 @@ export interface WasmDoc {
   outline(kind: string, owner: number, index: number): string;
   offset_preview(query: string): string;
   chamfer_preview(op_json: string): WasmMesh;
+  fillet_preview(op_json: string): WasmMesh;
   export_stl(object: number): Uint8Array;
   export_obj(object: number): string;
   export_file(format: string, options: string): Uint8Array;
