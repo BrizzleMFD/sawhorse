@@ -1082,6 +1082,41 @@ mod tests {
     }
 
     #[test]
+    fn simultaneous_fillets_meet_at_a_shared_corner_and_stay_watertight() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let edges = [
+            (DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0)),
+            (DVec3::new(0.0, 0.0, 4.0), DVec3::new(2.0, 0.0, 4.0)),
+        ];
+        o.fillet_edges(&edges, 0.25).unwrap();
+        assert!(o.validate().unwrap().watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn simultaneous_three_edge_fillets_meet_at_a_corner() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let edges = [
+            (DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0)),
+            (DVec3::new(0.0, 0.0, 4.0), DVec3::new(2.0, 0.0, 4.0)),
+            (DVec3::new(0.0, 0.0, 4.0), DVec3::new(0.0, 3.0, 4.0)),
+        ];
+        o.fillet_edges(&edges, 0.25).unwrap();
+        assert!(o.validate().unwrap().watertight);
+        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+    }
+
+    #[test]
+    fn simultaneous_fillets_refuse_duplicate_edges() {
+        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let edge = (DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0));
+        assert_eq!(
+            o.fillet_edges(&[edge, (edge.1, edge.0)], 0.25),
+            Err(FaceEditError::NoSuchEdge)
+        );
+    }
+
+    #[test]
     fn fillet_refuses_an_edge_that_does_not_exist() {
         let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
         assert_eq!(
