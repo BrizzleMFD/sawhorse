@@ -282,10 +282,6 @@ fn fillet_planes(
         return Err(FaceEditError::Degenerate);
     }
     let centre_offset = (n1 + n2) * (radius / (1.0 + dot));
-    let old_points = polys.points.clone();
-    let centroid = old_points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
-        / old_points.len() as f64;
-
     // Spherical interpolation between the outward radial directions at the
     // two tangent points. Every intermediate tangent plane removes the corner.
     let u0 = -n1;
@@ -344,7 +340,11 @@ pub fn fillet_edges(
     let mut all_planes = Vec::new();
     let mut keys = std::collections::BTreeSet::new();
     for &(a, b) in edges {
-        let mut key = [a.to_array(), b.to_array()];
+        // Use the exact endpoint bit patterns as an ordered key (f64 is not Ord).
+        let mut key = [
+            [a.x.to_bits(), a.y.to_bits(), a.z.to_bits()],
+            [b.x.to_bits(), b.y.to_bits(), b.z.to_bits()],
+        ];
         if key[1] < key[0] { key.swap(0, 1); }
         if !keys.insert(key) { return Err(FaceEditError::NoSuchEdge); }
         all_planes.extend(fillet_planes(&source, a, b, radius)?);
