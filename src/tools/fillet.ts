@@ -57,7 +57,7 @@ export class FilletTool extends Tool {
     return selected.filter(e => e.owner.id === owner);
   }
 
-  private operation(radius: number): KernelOp | null {
+  private operation(radius: number): Extract<KernelOp, { op: "fillet_edge" | "fillet_edges" }> | null {
     if (!this.edges.length) return null;
     const object = this.edges[0].owner.id;
     if (this.edges.some(e => e.owner.kind !== "object" || e.owner.id !== object)) return null;
