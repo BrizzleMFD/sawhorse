@@ -212,12 +212,6 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
 }
 
 
-/// Replace a convex straight edge with a faceted, constant-radius fillet.
-///
-/// The circular cross-section is approximated by tangent planes. Each plane clips
-/// the corner side of the solid, leaving one planar strip of the fillet. The first
-/// milestone is deliberately limited to convex planar solids without face holes.
-
 /// How adjacent edge fillets meet at a shared convex corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -328,7 +322,11 @@ fn fillet_planes(
     Ok(FilletEdgeGeometry { planes, adjacent_faces })
 }
 
-/// Replace one straight edge with a faceted constant-radius fillet.
+/// Replace one straight edge with a faceted, constant-radius fillet.
+///
+/// The circular cross-section is approximated by tangent planes. Each plane clips
+/// the corner side of the solid, leaving one planar strip of the fillet. This remains
+/// limited to convex planar solids without face holes.
 pub fn fillet(
     polys: &mut Polys,
     a: DVec3,
