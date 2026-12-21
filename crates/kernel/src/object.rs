@@ -1107,16 +1107,29 @@ mod tests {
     }
 
     #[test]
-    fn simultaneous_three_edge_fillets_meet_at_a_corner() {
-        let mut o = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+    fn rolling_ball_three_edge_fillets_make_a_spherical_corner_patch() {
         let edges = [
             (DVec3::ZERO, DVec3::new(0.0, 0.0, 4.0)),
             (DVec3::new(0.0, 0.0, 4.0), DVec3::new(2.0, 0.0, 4.0)),
             (DVec3::new(0.0, 0.0, 4.0), DVec3::new(0.0, 3.0, 4.0)),
         ];
-        o.fillet_edges(&edges, 0.25).unwrap();
-        assert!(o.validate().unwrap().watertight);
-        assert!(crate::intersect::self_intersection(&o.brep).is_none());
+        let mut rolling = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+        let mut sharp = Object::extrude(&Plane::GROUND, &rect(2.0, 3.0), &[], 4.0).unwrap();
+
+        // The default is Rolling Ball; Sharp remains an explicit alternative.
+        rolling.fillet_edges(&edges, 0.25).unwrap();
+        sharp.fillet_edges_with_style(
+            &edges,
+            0.25,
+            crate::edge_treat::FilletCornerStyle::Sharp,
+        ).unwrap();
+
+        assert!(rolling.validate().unwrap().watertight);
+        assert!(sharp.validate().unwrap().watertight);
+        assert!(rolling.brep.face_count() > sharp.brep.face_count());
+        assert!(rolling.volume() < sharp.volume());
+        assert!(crate::intersect::self_intersection(&rolling.brep).is_none());
+        assert!(crate::intersect::self_intersection(&sharp.brep).is_none());
     }
 
     #[test]
