@@ -35,14 +35,14 @@ describe("Fillet", () => {
     expect(h.statuses.at(-1)?.text).toContain("Rolling Ball corners");
   });
 
-  it("switches to Sharp corners with M", async () => {
+  it("switches to Sharp corners with V", async () => {
     const h = fakeHost();
     h.sel = twoEdges;
     const tool = new FilletTool(h);
     tool.activate();
 
     expect(tool.onKey({
-      key: "m",
+      key: "v",
       ctrlKey: false,
       metaKey: false,
       altKey: false,
