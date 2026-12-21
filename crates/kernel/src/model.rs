@@ -43,6 +43,11 @@ fn is_one(n: &u32) -> bool {
     *n == 1
 }
 
+/// Old multi-edge fillet log entries predate the corner-style field and used Sharp joins.
+fn legacy_fillet_corner_style() -> crate::edge_treat::FilletCornerStyle {
+    crate::edge_treat::FilletCornerStyle::Sharp
+}
+
 /// One undoable edit. Lengths in metres; ids are public ids.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
@@ -177,8 +182,8 @@ pub enum Op {
         object: u64,
         edges: Vec<[[f64; 3]; 2]>,
         radius: f64,
-        /// Missing in older op logs: Rolling Ball is the default.
-        #[serde(default)]
+        /// Missing in older op logs: preserve their original Sharp geometry.
+        #[serde(default = "legacy_fillet_corner_style")]
         corner_style: crate::edge_treat::FilletCornerStyle,
     },
     /// Erase a sketch region: its edges that bound no other region leave the sketch.
