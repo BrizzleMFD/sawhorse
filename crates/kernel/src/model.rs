@@ -48,6 +48,10 @@ fn legacy_fillet_corner_style() -> crate::edge_treat::FilletCornerStyle {
     crate::edge_treat::FilletCornerStyle::Sharp
 }
 
+fn is_legacy_fillet_corner_style(style: &crate::edge_treat::FilletCornerStyle) -> bool {
+    *style == crate::edge_treat::FilletCornerStyle::Sharp
+}
+
 /// One undoable edit. Lengths in metres; ids are public ids.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
@@ -183,7 +187,10 @@ pub enum Op {
         edges: Vec<[[f64; 3]; 2]>,
         radius: f64,
         /// Missing in older op logs: preserve their original Sharp geometry.
-        #[serde(default = "legacy_fillet_corner_style")]
+        #[serde(
+            default = "legacy_fillet_corner_style",
+            skip_serializing_if = "is_legacy_fillet_corner_style"
+        )]
         corner_style: crate::edge_treat::FilletCornerStyle,
     },
     /// Erase a sketch region: its edges that bound no other region leave the sketch.
