@@ -854,16 +854,29 @@ impl Object {
         Ok(id)
     }
 
-    /// Fillet several straight edges together from the same source solid.
-    /// All tangent planes are derived before clipping, so shared corners are treated as
-    /// one Sharp intersection and the operation is committed as one object edit.
+    /// Fillet several straight edges together from the same source solid using
+    /// Rolling Ball corner transitions by default.
     pub fn fillet_edges(
         &mut self,
         edges: &[(DVec3, DVec3)],
         radius: f64,
     ) -> Result<u64, FaceEditError> {
+        self.fillet_edges_with_style(
+            edges,
+            radius,
+            crate::edge_treat::FilletCornerStyle::RollingBall,
+        )
+    }
+
+    /// Fillet several straight edges together with an explicit shared-corner style.
+    pub fn fillet_edges_with_style(
+        &mut self,
+        edges: &[(DVec3, DVec3)],
+        radius: f64,
+        corner_style: crate::edge_treat::FilletCornerStyle,
+    ) -> Result<u64, FaceEditError> {
         let mut p = self.brep.to_polys();
-        crate::edge_treat::fillet_edges(&mut p, edges, radius)?;
+        crate::edge_treat::fillet_edges(&mut p, edges, radius, corner_style)?;
         let cap = p.faces.len().checked_sub(1).ok_or(FaceEditError::TooClose)?;
         let lineage = assign_face_ids(&mut p, &mut self.next_face_id);
         let id = p.faces[cap].id.unwrap_or(0);
