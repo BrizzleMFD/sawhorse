@@ -4485,6 +4485,30 @@ mod tests {
 
     const GROUND: u64 = 1;
 
+    #[test]
+    fn legacy_multi_edge_fillet_ops_keep_sharp_semantics_and_serialization() {
+        let legacy = r#"{"op":"fillet_edges","object":1,"edges":[[[0.0,0.0,0.0],[0.0,0.0,1.0]]],"radius":0.1}"#;
+        let op: Op = serde_json::from_str(legacy).unwrap();
+        assert!(matches!(
+            op,
+            Op::FilletEdges {
+                corner_style: crate::edge_treat::FilletCornerStyle::Sharp,
+                ..
+            }
+        ));
+        let encoded = serde_json::to_string(&op).unwrap();
+        assert!(!encoded.contains("corner_style"));
+
+        let rolling = Op::FilletEdges {
+            object: 1,
+            edges: vec![[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]],
+            radius: 0.1,
+            corner_style: crate::edge_treat::FilletCornerStyle::RollingBall,
+        };
+        let encoded = serde_json::to_string(&rolling).unwrap();
+        assert!(encoded.contains(r#""corner_style":"rolling_ball""#));
+    }
+
     fn rect(x: f64, y: f64, w: f64, h: f64) -> Op {
         Op::AddRectangle {
             sketch: GROUND,
