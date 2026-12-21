@@ -217,13 +217,33 @@ pub fn chamfer(polys: &mut Polys, a: DVec3, b: DVec3, distance: f64) -> Result<(
 /// The circular cross-section is approximated by tangent planes. Each plane clips
 /// the corner side of the solid, leaving one planar strip of the fillet. The first
 /// milestone is deliberately limited to convex planar solids without face holes.
+
+/// How adjacent edge fillets meet at a shared convex corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
+pub enum FilletCornerStyle {
+    /// Add a faceted spherical rolling-ball patch where all three edges of a trihedral
+    /// corner are selected.
+    #[default]
+    RollingBall,
+    /// Leave the planar fillet strips meeting in crisp intersections.
+    Sharp,
+}
+
+/// Geometry derived for one selected edge, all from the untouched source solid.
+struct FilletEdgeGeometry {
+    planes: Vec<(DVec3, DVec3)>,
+    adjacent_faces: [usize; 2],
+}
+
 /// Compute the tangent clipping planes for one edge without changing the source solid.
 fn fillet_planes(
     polys: &Polys,
     a: DVec3,
     b: DVec3,
     radius: f64,
-) -> Result<Vec<(DVec3, DVec3)>, FaceEditError> {
+) -> Result<FilletEdgeGeometry, FaceEditError> {
     const SEGMENTS: usize = 8;
     if !radius.is_finite()
         || radius <= crate::tolerance::POINT_MERGE
@@ -277,6 +297,7 @@ fn fillet_planes(
     // planes. The two endpoint tangent planes coincide with the original faces.
     let n1 = adjacent[0].1;
     let n2 = adjacent[1].1;
+    let adjacent_faces = [adjacent[0].0, adjacent[1].0];
     let dot = n1.dot(n2).clamp(-1.0, 1.0);
     if dot <= -0.999_999 {
         return Err(FaceEditError::Degenerate);
@@ -304,7 +325,7 @@ fn fillet_planes(
         let point = a + centre_offset + u * radius;
         planes.push((point, u));
     }
-    Ok(planes)
+    Ok(FilletEdgeGeometry { planes, adjacent_faces })
 }
 
 /// Replace one straight edge with a faceted constant-radius fillet.
@@ -314,30 +335,31 @@ pub fn fillet(
     b: DVec3,
     radius: f64,
 ) -> Result<(), FaceEditError> {
-    let planes = fillet_planes(polys, a, b, radius)?;
+    let geometry = fillet_planes(polys, a, b, radius)?;
     let centroid = polys.points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
         / polys.points.len() as f64;
-    for (point, normal) in planes {
+    for (point, normal) in geometry.planes {
         clip_to_plane(polys, point, normal, centroid)?;
     }
     Ok(())
 }
 
-/// Apply all selected edge fillets as one intersection of tangent half-spaces.
-/// Every edge's planes are derived from the untouched source solid, so the result does not
-/// depend on the order in which edges were selected or processed. The clipping operation
-/// then intersects those half-spaces against one working solid, producing crisp (Sharp)
-/// intersections between adjacent fillet strips.
+/// Apply all selected edge fillets from the same source solid.
+/// Every edge's tangent planes are derived before clipping. In Rolling Ball mode, a
+/// spherical corner patch is also added where all three edges of a trihedral vertex
+/// are selected. Sharp mode leaves the strips meeting at their crisp intersections.
 pub fn fillet_edges(
     polys: &mut Polys,
     edges: &[(DVec3, DVec3)],
     radius: f64,
+    corner_style: FilletCornerStyle,
 ) -> Result<(), FaceEditError> {
     if edges.is_empty() { return Err(FaceEditError::NoSuchEdge); }
     let source = polys.clone();
     let centroid = source.points.iter().copied().fold(DVec3::ZERO, |s, p| s + p)
         / source.points.len() as f64;
     let mut all_planes = Vec::new();
+    let mut edge_geometry = Vec::new();
     let mut keys = std::collections::BTreeSet::new();
     for &(a, b) in edges {
         // Use the exact endpoint bit patterns as an ordered key (f64 is not Ord).
@@ -347,7 +369,12 @@ pub fn fillet_edges(
         ];
         if key[1] < key[0] { key.swap(0, 1); }
         if !keys.insert(key) { return Err(FaceEditError::NoSuchEdge); }
-        all_planes.extend(fillet_planes(&source, a, b, radius)?);
+        let geometry = fillet_planes(&source, a, b, radius)?;
+        all_planes.extend(geometry.planes.iter().copied());
+        edge_geometry.push((a, b, geometry.adjacent_faces));
+    }
+    if corner_style == FilletCornerStyle::RollingBall {
+        all_planes.extend(rolling_ball_corner_planes(&source, &edge_geometry, radius)?);
     }
     let mut result = source;
     for (point, normal) in all_planes {
@@ -355,6 +382,101 @@ pub fn fillet_edges(
     }
     *polys = result;
     Ok(())
+}
+
+/// Add tangent planes for the spherical patch at a trihedral corner where all three
+/// incident edges are selected. The three adjacent face planes uniquely locate the
+/// rolling-ball centre. Boundary directions are already supplied by the edge fillets;
+/// this adds only interior directions of the spherical normal triangle.
+fn rolling_ball_corner_planes(
+    source: &Polys,
+    edges: &[(DVec3, DVec3, [usize; 2])],
+    radius: f64,
+) -> Result<Vec<(DVec3, DVec3)>, FaceEditError> {
+    const DIVISIONS: usize = 8;
+    let tol = crate::tolerance::PLANARITY;
+    let mut vertices: Vec<(DVec3, Vec<usize>)> = Vec::new();
+    for (edge_index, (a, b, _)) in edges.iter().enumerate() {
+        for point in [*a, *b] {
+            if let Some((_, incident)) = vertices.iter_mut().find(|(p, _)| p.distance(point) <= tol) {
+                incident.push(edge_index);
+            } else {
+                vertices.push((point, vec![edge_index]));
+            }
+        }
+    }
+
+    let mut planes = Vec::new();
+    for (vertex, incident_edges) in vertices {
+        if incident_edges.len() < 3 {
+            continue;
+        }
+        // The first rolling-ball implementation handles a three-edge, three-face
+        // corner. Refuse more complicated vertices rather than silently making a
+        // sharp corner while the UI says Rolling Ball.
+        if incident_edges.len() != 3 {
+            return Err(FaceEditError::TooClose);
+        }
+
+        let incident_faces: Vec<usize> = source.faces.iter().enumerate()
+            .filter_map(|(fi, face)| {
+                face.outer.iter().any(|&i| source.points[i].distance(vertex) <= tol)
+                    .then_some(fi)
+            })
+            .collect();
+        if incident_faces.len() != 3 {
+            return Err(FaceEditError::TooClose);
+        }
+
+        let mut selected_pairs = std::collections::BTreeSet::new();
+        for &edge_index in &incident_edges {
+            let [a, b] = edges[edge_index].2;
+            if !incident_faces.contains(&a) || !incident_faces.contains(&b) || a == b {
+                return Err(FaceEditError::TooClose);
+            }
+            selected_pairs.insert(Polys::key(a, b));
+        }
+        let expected_pairs: std::collections::BTreeSet<(usize, usize)> = [
+            Polys::key(incident_faces[0], incident_faces[1]),
+            Polys::key(incident_faces[0], incident_faces[2]),
+            Polys::key(incident_faces[1], incident_faces[2]),
+        ].into_iter().collect();
+        if selected_pairs != expected_pairs {
+            return Err(FaceEditError::TooClose);
+        }
+
+        // Inward face normals define the three offset planes at distance radius.
+        let inward: Vec<DVec3> = incident_faces.iter()
+            .map(|&fi| source.plane(fi).map(|p| -p.normal).ok_or(FaceEditError::Degenerate))
+            .collect::<Result<_, _>>()?;
+        let determinant = inward[0].dot(inward[1].cross(inward[2]));
+        if !determinant.is_finite() || determinant.abs() < 1e-8 {
+            return Err(FaceEditError::Degenerate);
+        }
+        let centre_offset = (inward[1].cross(inward[2])
+            + inward[2].cross(inward[0])
+            + inward[0].cross(inward[1])) * (radius / determinant);
+        let centre = vertex + centre_offset;
+
+        // The spherical patch normal cone is the spherical triangle spanned by the
+        // three outward face normals. Sample its interior; the edge fillet planes
+        // already form the three boundary arcs.
+        let outward = [-inward[0], -inward[1], -inward[2]];
+        for i in 1..DIVISIONS {
+            for j in 1..(DIVISIONS - i) {
+                let k = DIVISIONS - i - j;
+                if k == 0 { continue; }
+                let normal = (outward[0] * i as f64
+                    + outward[1] * j as f64
+                    + outward[2] * k as f64).normalize_or_zero();
+                if normal.length_squared() < 0.99 {
+                    return Err(FaceEditError::Degenerate);
+                }
+                planes.push((centre + normal * radius, normal));
+            }
+        }
+    }
+    Ok(planes)
 }
 
 /// Clip a convex polygon solid to the side of a plane containing its old centroid.
