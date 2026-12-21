@@ -26,7 +26,7 @@ export class FilletTool extends Tool {
   }
 
   private selectionHint(): string {
-    return `Fillet: ${this.edges.length} edge(s) selected. Shift-click to add/remove; type a shared radius and press Enter. Corner style: ${this.cornerStyleLabel()} (M to switch).`;
+    return `Fillet: ${this.edges.length} edge(s) selected. Shift-click to add/remove; type a shared radius and press Enter. Corner style: ${this.cornerStyleLabel()} (V to switch).`;
   }
 
   valueLabel(): string { return "Radius"; }
@@ -37,7 +37,7 @@ export class FilletTool extends Tool {
     this.host.showValue(this.host.fmt(0.00635));
     this.host.status(this.edges.length
       ? this.selectionHint()
-      : "Fillet: select a solid edge. Shift-click additional edges, type a radius, and press Enter. M switches Rolling Ball / Sharp corners.");
+      : "Fillet: select a solid edge. Shift-click additional edges, type a radius, and press Enter. V switches Rolling Ball / Sharp corners.");
   }
 
   deactivate(): void { this.edges = []; this.clearPreview(); super.deactivate(); }
@@ -84,7 +84,7 @@ export class FilletTool extends Tool {
   }
 
   onKey(e: KeyboardEvent): boolean {
-    if (e.key.toLowerCase() !== "m" || e.ctrlKey || e.metaKey || e.altKey) return false;
+    if (e.key.toLowerCase() !== "v" || e.ctrlKey || e.metaKey || e.altKey) return false;
     this.cornerStyle = this.cornerStyle === "rolling_ball" ? "sharp" : "rolling_ball";
     this.clearPreview();
     this.host.status(`Fillet corner style: ${this.cornerStyleLabel()}. ${this.edges.length} edge(s) selected.`);
