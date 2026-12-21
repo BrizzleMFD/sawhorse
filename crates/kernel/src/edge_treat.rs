@@ -396,8 +396,8 @@ fn rolling_ball_corner_planes(
     let mut vertices: Vec<(DVec3, Vec<usize>)> = Vec::new();
     for (edge_index, (a, b, _)) in edges.iter().enumerate() {
         for point in [*a, *b] {
-            if let Some((_, incident)) = vertices.iter_mut().find(|(p, _)| p.distance(point) <= tol) {
-                incident.push(edge_index);
+            if let Some(group) = vertices.iter_mut().find(|group| group.0.distance(point) <= tol) {
+                group.1.push(edge_index);
             } else {
                 vertices.push((point, vec![edge_index]));
             }
