@@ -4489,13 +4489,12 @@ mod tests {
     fn legacy_multi_edge_fillet_ops_keep_sharp_semantics_and_serialization() {
         let legacy = r#"{"op":"fillet_edges","object":1,"edges":[[[0.0,0.0,0.0],[0.0,0.0,1.0]]],"radius":0.1}"#;
         let op: Op = serde_json::from_str(legacy).unwrap();
-        assert!(matches!(
-            op,
-            Op::FilletEdges {
-                corner_style: crate::edge_treat::FilletCornerStyle::Sharp,
-                ..
+        match &op {
+            Op::FilletEdges { corner_style, .. } => {
+                assert_eq!(*corner_style, crate::edge_treat::FilletCornerStyle::Sharp);
             }
-        ));
+            _ => panic!("legacy fillet op did not deserialize as FilletEdges"),
+        }
         let encoded = serde_json::to_string(&op).unwrap();
         assert!(!encoded.contains("corner_style"));
 
