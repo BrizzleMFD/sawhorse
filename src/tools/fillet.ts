@@ -19,6 +19,15 @@ export class FilletTool extends Tool {
   private edges: EdgeEntity[] = [];
   private previewToken = 0;
   private previewRadius: number | null = null;
+  private cornerStyle: "rolling_ball" | "sharp" = "rolling_ball";
+
+  private cornerStyleLabel(): string {
+    return this.cornerStyle === "rolling_ball" ? "Rolling Ball" : "Sharp";
+  }
+
+  private selectionHint(): string {
+    return `Fillet: ${this.edges.length} edge(s) selected. Shift-click to add/remove; type a shared radius and press Enter. Corner style: ${this.cornerStyleLabel()} (M to switch).`;
+  }
 
   valueLabel(): string { return "Radius"; }
 
@@ -27,8 +36,8 @@ export class FilletTool extends Tool {
     this.host.setSelection(this.edges);
     this.host.showValue(this.host.fmt(0.00635));
     this.host.status(this.edges.length
-      ? `Fillet: ${this.edges.length} edge(s) selected. Shift-click to add/remove; type a radius and press Enter.`
-      : "Fillet: select a solid edge. Shift-click additional edges, then type a radius and press Enter.");
+      ? this.selectionHint()
+      : "Fillet: select a solid edge. Shift-click additional edges, type a radius, and press Enter. M switches Rolling Ball / Sharp corners.");
   }
 
   deactivate(): void { this.edges = []; this.clearPreview(); super.deactivate(); }
@@ -70,7 +79,17 @@ export class FilletTool extends Tool {
       object,
       edges: this.edges.map(e => [e.a as V3, e.b as V3] as [V3, V3]),
       radius,
+      corner_style: this.cornerStyle,
     };
+  }
+
+  onKey(e: KeyboardEvent): boolean {
+    if (e.key.toLowerCase() !== "m" || e.ctrlKey || e.metaKey || e.altKey) return false;
+    this.cornerStyle = this.cornerStyle === "rolling_ball" ? "sharp" : "rolling_ball";
+    this.clearPreview();
+    this.host.status(`Fillet corner style: ${this.cornerStyleLabel()}. ${this.edges.length} edge(s) selected.`);
+    this.host.changed();
+    return true;
   }
 
   onEvent(e: ToolEvent): void {
@@ -90,7 +109,7 @@ export class FilletTool extends Tool {
       }
       this.clearPreview();
       this.host.setSelection(this.edges);
-      this.host.status(`Fillet: ${this.edges.length} edge(s) selected. Type a shared radius and press Enter.`);
+      this.host.status(this.selectionHint());
       this.host.changed();
     } else if (picked) {
       this.host.status("Fillet needs straight edges belonging to the same solid.", true);
@@ -118,7 +137,7 @@ export class FilletTool extends Tool {
         h.status(result, true);
       } else {
         h.setPreviewMesh?.(result);
-        h.status(`Fillet preview — ${this.edges.length} edge(s), Sharp corners. Press Enter to apply or Esc to cancel.`);
+        h.status(`Fillet preview — ${this.edges.length} edge(s), ${this.cornerStyleLabel()} corners. Press Enter to apply or Esc to cancel.`);
       }
       h.changed();
     });
@@ -136,10 +155,11 @@ export class FilletTool extends Tool {
 
     const before = h.selection();
     const count = this.edges.length;
+    const styleLabel = this.cornerStyleLabel();
     this.clearPreview();
     void h.apply(op, (result: EditResult) => {
       const stats = result.scene.state.stats;
-      return `Filleted ${count} edge(s) by ${h.fmt(radius)} ${h.unitLabel()} (Sharp corners). ${stats.objects} solid(s): ${stats.faces} faces, ${stats.edges} edges, ${stats.vertices} vertices, ${stats.watertight ? "watertight" : "OPEN"}.`;
+      return `Filleted ${count} edge(s) by ${h.fmt(radius)} ${h.unitLabel()} (${styleLabel} corners). ${stats.objects} solid(s): ${stats.faces} faces, ${stats.edges} edges, ${stats.vertices} vertices, ${stats.watertight ? "watertight" : "OPEN"}.`;
     }).then(result => {
       if (!result) return;
       h.setSelection([]);
