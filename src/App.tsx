@@ -45,6 +45,8 @@ import { SelectTool } from "./tools/select";
 import { EraseTool } from "./tools/erase";
 import { RectTool } from "./tools/rect";
 import { PushTool } from "./tools/push";
+import { ChamferTool } from "./tools/chamfer";
+import { FilletTool } from "./tools/fillet";
 import { MoveTool } from "./tools/move";
 import { RotateTool } from "./tools/rotate";
 import { ScaleTool } from "./tools/scale";
@@ -344,6 +346,7 @@ export function App() {
   const tool = toolById(toolId);
   const [units, setUnits] = useState<UnitSystem>(loadUnits);
   const [scene, setScene] = useState<SceneData | null>(null);
+  const [previewMesh, setPreviewMesh] = useState<MeshData | null>(null);
   const [kernelState, setKernelState] = useState<KernelState>("loading");
   // #144: when the request the kernel is working on was sent, and the seconds to show for it.
   const [busySince, setBusySince] = useState<number | null>(null);
@@ -1503,6 +1506,19 @@ export function App() {
           return friendlyError(err instanceof Error ? err.message : String(err));
         }
       },
+      chamferPreview: async (op) => {
+        const k = kernelRef.current;
+        if (!k) return "The kernel is not ready.";
+        try { return await k.chamferPreview(op); }
+        catch (err) { return friendlyError(err instanceof Error ? err.message : String(err)); }
+      },
+      filletPreview: async (op) => {
+        const k = kernelRef.current;
+        if (!k) return "The kernel is not ready.";
+        try { return await k.filletPreview(op); }
+        catch (err) { return friendlyError(err instanceof Error ? err.message : String(err)); }
+      },
+      setPreviewMesh: (mesh) => setPreviewMesh(mesh),
       pickSection: (x, y) => engineRef.current?.pickSection(x, y) ?? null,
     }),
     [apply],
@@ -1570,6 +1586,8 @@ export function App() {
       ["tape", new TapeTool(host)],
       ["dim", new DimensionTool(host)],
       ["pushpull", new PushTool(host)],
+      ["chamfer", new ChamferTool(host)],
+      ["fillet", new FilletTool(host)],
       ["move", new MoveTool(host)],
       ["rotate", new RotateTool(host)],
       ["scale", new ScaleTool(host)],
@@ -1748,6 +1766,9 @@ export function App() {
       switch (id) {
         case "pushpull":
           return formatLength(DEFAULT_DISTANCE, uu);
+        case "chamfer":
+        case "fillet":
+          return formatLength(0.00635, uu);
         case "rect":
           return `${formatLength(DEFAULT_RECT[0], uu)}, ${formatLength(DEFAULT_RECT[1], uu)}`;
         default:
@@ -3403,7 +3424,7 @@ export function App() {
         />
       ) : null}
       <Viewport
-        mesh={scene?.mesh ?? null}
+        mesh={previewMesh ?? scene?.mesh ?? null}
         units={units}
         view={view}
         viewSeq={viewSeq}
@@ -3578,6 +3599,7 @@ export function App() {
         onChange={(v) => {
           live.current.vcbEditing = true;
           setVcb(v);
+          activeRef.current?.onValueInput(v);
         }}
         onCommit={commit}
         onCancel={() => {
@@ -3585,6 +3607,7 @@ export function App() {
           setVcb(defaultValue(toolId, units));
           setMessage(null);
           activeRef.current?.cancel();
+          setPreviewMesh(null);
           vcbRef.current?.blur();
         }}
         units={units}

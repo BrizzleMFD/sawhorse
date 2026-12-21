@@ -43,6 +43,15 @@ fn is_one(n: &u32) -> bool {
     *n == 1
 }
 
+/// Old multi-edge fillet log entries predate the corner-style field and used Sharp joins.
+fn legacy_fillet_corner_style() -> crate::edge_treat::FilletCornerStyle {
+    crate::edge_treat::FilletCornerStyle::Sharp
+}
+
+fn is_legacy_fillet_corner_style(style: &crate::edge_treat::FilletCornerStyle) -> bool {
+    *style == crate::edge_treat::FilletCornerStyle::Sharp
+}
+
 /// One undoable edit. Lengths in metres; ids are public ids.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "arbitrary", derive(arbitrary::Arbitrary))]
@@ -157,6 +166,32 @@ pub enum Op {
     EraseFace {
         object: u64,
         face: u64,
+    },
+    /// Cut one straight edge shared by two planar faces back by `distance` metres.
+    ChamferEdge {
+        object: u64,
+        a: [f64; 3],
+        b: [f64; 3],
+        distance: f64,
+    },
+    /// Round one straight edge shared by two planar faces with a faceted radius.
+    FilletEdge {
+        object: u64,
+        a: [f64; 3],
+        b: [f64; 3],
+        radius: f64,
+    },
+    /// Round a set of straight edges together with a shared radius and corner style.
+    FilletEdges {
+        object: u64,
+        edges: Vec<[[f64; 3]; 2]>,
+        radius: f64,
+        /// Missing in older op logs: preserve their original Sharp geometry.
+        #[serde(
+            default = "legacy_fillet_corner_style",
+            skip_serializing_if = "is_legacy_fillet_corner_style"
+        )]
+        corner_style: crate::edge_treat::FilletCornerStyle,
     },
     /// Erase a sketch region: its edges that bound no other region leave the sketch.
     EraseRegion {
@@ -967,6 +1002,10 @@ pub enum OpOutcome {
     },
     /// An edge or face was erased; the merged face's persistent id.
     FacesMerged {
+        face: u64,
+    },
+    /// A chamfer was made; the new bevel face's persistent id.
+    EdgeTreated {
         face: u64,
     },
     /// What each op of a batch did, in order.
@@ -2211,6 +2250,47 @@ impl Model {
                 let (o, fi) = self.face_edit_target(*object, *face)?;
                 let face = o.erase_face(fi)?;
                 Ok(OpOutcome::FacesMerged { face })
+            }
+            Op::ChamferEdge { object, a, b, distance } => {
+                let k = from_public::<ObjectId>(*object);
+                if !self.objects.contains_key(k) {
+                    return Err(FaceEditError::NoSuchObject(*object).into());
+                }
+                self.editable_object(k)?;
+                let face = self.objects[k].chamfer_edge(
+                    DVec3::from_array(*a),
+                    DVec3::from_array(*b),
+                    *distance,
+                )?;
+                self.touch(k);
+                Ok(OpOutcome::EdgeTreated { face })
+            }
+            Op::FilletEdge { object, a, b, radius } => {
+                let k = from_public::<ObjectId>(*object);
+                if !self.objects.contains_key(k) {
+                    return Err(FaceEditError::NoSuchObject(*object).into());
+                }
+                self.editable_object(k)?;
+                let face = self.objects[k].fillet_edge(
+                    DVec3::from_array(*a),
+                    DVec3::from_array(*b),
+                    *radius,
+                )?;
+                self.touch(k);
+                Ok(OpOutcome::EdgeTreated { face })
+            },
+            Op::FilletEdges { object, edges, radius, corner_style } => {
+                let k = from_public::<ObjectId>(*object);
+                if !self.objects.contains_key(k) {
+                    return Err(FaceEditError::NoSuchObject(*object).into());
+                }
+                self.editable_object(k)?;
+                let world_edges: Vec<(DVec3, DVec3)> = edges.iter()
+                    .map(|edge| (DVec3::from_array(edge[0]), DVec3::from_array(edge[1])))
+                    .collect();
+                let face = self.objects[k].fillet_edges_with_style(&world_edges, *radius, *corner_style)?;
+                self.touch(k);
+                Ok(OpOutcome::EdgeTreated { face })
             }
             Op::EraseRegion { sketch, region } => {
                 let sid = self.sketch_edit_key(*sketch)?;
@@ -4404,6 +4484,29 @@ mod tests {
     use super::*;
 
     const GROUND: u64 = 1;
+
+    #[test]
+    fn legacy_multi_edge_fillet_ops_keep_sharp_semantics_and_serialization() {
+        let legacy = r#"{"op":"fillet_edges","object":1,"edges":[[[0.0,0.0,0.0],[0.0,0.0,1.0]]],"radius":0.1}"#;
+        let op: Op = serde_json::from_str(legacy).unwrap();
+        match &op {
+            Op::FilletEdges { corner_style, .. } => {
+                assert_eq!(*corner_style, crate::edge_treat::FilletCornerStyle::Sharp);
+            }
+            _ => panic!("legacy fillet op did not deserialize as FilletEdges"),
+        }
+        let encoded = serde_json::to_string(&op).unwrap();
+        assert!(!encoded.contains("corner_style"));
+
+        let rolling = Op::FilletEdges {
+            object: 1,
+            edges: vec![[[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]],
+            radius: 0.1,
+            corner_style: crate::edge_treat::FilletCornerStyle::RollingBall,
+        };
+        let encoded = serde_json::to_string(&rolling).unwrap();
+        assert!(encoded.contains(r#""corner_style":"rolling_ball""#));
+    }
 
     fn rect(x: f64, y: f64, w: f64, h: f64) -> Op {
         Op::AddRectangle {

@@ -135,6 +135,9 @@ export interface ToolHost {
    * it is gone). */
   outline(t: OutlineTarget): Promise<V3[][]>;
   /** What an offset would draw, or the kernel's reason it would be refused. */
+  chamferPreview?(op: Extract<KernelOp, { op: "chamfer_edge" }>): Promise<MeshData | string>;
+  filletPreview?(op: Extract<KernelOp, { op: "fillet_edge" | "fillet_edges" }>): Promise<MeshData | string>;
+  setPreviewMesh?(mesh: MeshData | null): void;
   offsetPreview(source: OffsetSource, distance: number): Promise<OffsetPreview | string>;
   /** The drawn section plane under canvas pixel (x, y), lane 12: its id, the ray parameter
    * and whether the hit is its reverse control (the arrow at its centre). */
@@ -183,6 +186,8 @@ export abstract class Tool {
   keepsAlt(): boolean {
     return false;
   }
+  /** A value being edited in the Value Control Box (before Enter commits it). */
+  onValueInput(_text: string): void {}
   /** Enter in the Value Control Box. */
   onValue(_text: string): void {}
   /** Esc. Return true when it cancelled something. */
